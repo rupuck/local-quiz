@@ -1,0 +1,30 @@
+{
+  "name": "quizlan",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "QuizLAN - offline quiz that runs from a MacBook on the local Wi-Fi.",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "start": "npm run build && npm run serve",
+    "build": "vite build",
+    "serve": "tsx server/index.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}
