@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { extname, join, normalize, resolve, sep } from "node:path";
@@ -124,29 +124,64 @@ async function resolveFile(pathname: string): Promise<string | null> {
   }
 }
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? "/", "http://localhost");
+function sendError(res: ServerResponse, status: number, message: string): void {
+  if (res.headersSent || res.writableEnded) {
+    res.destroy();
+    return;
+  }
+  res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", Connection: "close" });
+  res.end(message);
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.writeHead(405, { Allow: "GET, HEAD" }).end();
     return;
   }
+  let url: URL;
+  try {
+    url = new URL(req.url ?? "/", "http://localhost");
+  } catch {
+    sendError(res, 400, "Bad request");
+    return;
+  }
   if (url.pathname === "/api/config") {
     res.writeHead(200, { "Content-Type": TYPES[".json"], "Cache-Control": "no-store" });
-    res.end(JSON.stringify(config));
+    res.end(req.method === "HEAD" ? undefined : JSON.stringify(config));
     return;
   }
   let pathname = url.pathname;
   if (pathname === "/play") pathname = "/play/";
   const file = await resolveFile(pathname);
   if (!file) {
-    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Not found");
+    sendError(res, 404, "Not found");
     return;
   }
-  const body = await readFile(file);
+  let body: Buffer;
+  try {
+    body = await readFile(file);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "EISDIR") sendError(res, 404, "Not found");
+    else sendError(res, 500, "Internal server error");
+    return;
+  }
   const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
   const cache = file.endsWith(".html") ? "no-store" : "public, max-age=3600";
   res.writeHead(200, { "Content-Type": type, "Cache-Control": cache, "Content-Length": body.length });
   res.end(req.method === "HEAD" ? undefined : body);
+}
+
+const server = createServer((req, res) => {
+  handle(req, res).catch((err: unknown) => {
+    console.error("Request failed:", err instanceof Error ? err.message : err);
+    sendError(res, 500, "Internal server error");
+  });
+});
+
+server.on("clientError", (_err, socket) => {
+  if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+  else socket.destroy();
 });
 
 server.on("error", (err: NodeJS.ErrnoException) => {

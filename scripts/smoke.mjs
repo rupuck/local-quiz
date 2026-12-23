@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { request } from "node:http";
 import { existsSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, connect } from "node:net";
 
 const tsx = process.platform === "win32" ? "node_modules/.bin/tsx.cmd" : "node_modules/.bin/tsx";
 let failures = 0;
@@ -34,6 +34,17 @@ function rawStatus(port, path) {
     });
     r.on("error", rej);
     r.end();
+  });
+}
+
+function rawRequest(port, requestLine) {
+  return new Promise((res, rej) => {
+    const sock = connect(port, "127.0.0.1", () => sock.write(`${requestLine}\r\nHost: localhost\r\nConnection: close\r\n\r\n`));
+    let data = "";
+    sock.on("data", (d) => (data += d));
+    sock.on("close", () => res(data.split(" ")[1] ?? "none"));
+    sock.on("error", rej);
+    sock.setTimeout(3000, () => sock.destroy(new Error("timeout")));
   });
 }
 
@@ -72,6 +83,15 @@ async function run(label, env) {
     }
     check((await rawStatus(port, "/%2e%2e/package.json")) === 404, "path traversal blocked");
     check((await rawStatus(port, "/nope")) === 404, "unknown path is 404");
+    for (const target of ["//", "http://[", "/%zz", "/%00"]) {
+      const status = await rawRequest(port, `GET ${target} HTTP/1.1`).catch(() => "error");
+      check(["400", "404"].includes(status), `malformed target ${JSON.stringify(target)} gets a controlled ${status}`);
+    }
+    check(out.includes("Request failed:") === false, "no unhandled request failure logged");
+    const after = await get(`${base}/play`);
+    check(after.status === 200 && after.text.includes("QuizLAN Player"), "server still serves /play after bad requests");
+    const head = await fetch(`${base}/`, { method: "HEAD" });
+    check(head.status === 200 && (await head.text()) === "", "HEAD / returns 200 with no body");
   } finally {
     child.kill();
   }

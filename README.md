@@ -36,9 +36,13 @@ macOS may ask whether to allow Node to accept incoming connections. Choose Allow
 
 ## Try it with two phones
 
-1. Connect the MacBook and both phones to the same Wi-Fi.
-2. Run `npm start` and open `http://localhost:3000/` on the MacBook.
-3. Type the player URL from the host page into each phone's browser.
-4. Each phone should show "QuizLAN Player" and "Connected to the host at ...".
+Run this with the apartment Wi-Fi still connected, the internet (WAN) disconnected, and cellular data off on both phones.
+
+1. While the MacBook still has internet, run `npm install` once.
+2. Disconnect the router's internet (WAN) but keep the MacBook and both phones connected to the same Wi-Fi. If a phone warns that the network has no internet, stay connected.
+3. Turn cellular data off on both phones.
+4. Run `npm start` on the MacBook and open `http://localhost:3000/`.
+5. Type the player URL shown on the host page into each phone's browser.
+6. Each phone should show "QuizLAN Player" and "Connected to the host at ...".
 
 Other commands: `npm run build`, `npm run serve` (serve an existing build), `npm run typecheck`, `npm run smoke` (after a build).
