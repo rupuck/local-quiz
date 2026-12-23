@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { attachRealtime, isLocalHostRequest, resolveHostKey } from "./realtime";
 
 const DIST = resolve(fileURLToPath(new URL("../dist", import.meta.url)));
 
@@ -62,6 +63,14 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 const override = args.hostIp ?? process.env.QUIZLAN_HOST_IP;
 if (override && !isValidIPv4(override)) {
   console.error(`Invalid QUIZLAN_HOST_IP "${override}". Use an IPv4 address such as 192.168.1.20.`);
+  process.exit(1);
+}
+
+let hostKey: string;
+try {
+  hostKey = resolveHostKey(process.env.QUIZLAN_HOST_KEY);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
   process.exit(1);
 }
 
@@ -150,6 +159,16 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     res.end(req.method === "HEAD" ? undefined : JSON.stringify(config));
     return;
   }
+  // Host authorization secret: only handed to pages opened on the MacBook itself (loopback).
+  if (url.pathname === "/api/host-key") {
+    if (!isLocalHostRequest(req)) {
+      sendError(res, 403, "Forbidden");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": TYPES[".json"], "Cache-Control": "no-store" });
+    res.end(req.method === "HEAD" ? undefined : JSON.stringify({ hostKey }));
+    return;
+  }
   let pathname = url.pathname;
   if (pathname === "/play") pathname = "/play/";
   const file = await resolveFile(pathname);
@@ -178,6 +197,8 @@ const server = createServer((req, res) => {
     sendError(res, 500, "Internal server error");
   });
 });
+
+attachRealtime(server, { hostKey });
 
 server.on("clientError", (_err, socket) => {
   if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
