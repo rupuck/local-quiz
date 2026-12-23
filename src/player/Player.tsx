@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { io, type Socket } from "socket.io-client";
 import {
   NICKNAME_MAX_LENGTH,
+  ROOM_CODE_LENGTH,
   SESSION_STORAGE_KEY,
   parseReconnect,
   type ClientToServerEvents,
@@ -127,7 +128,7 @@ export function Player() {
         <form onSubmit={join}>
           <p>
             <label>
-              Room code <input value={roomCode} onChange={(e) => setRoomCode(e.target.value)} maxLength={8} autoCapitalize="characters" autoComplete="off" />
+              Room code <input value={roomCode} onChange={(e) => setRoomCode(e.target.value.replace(/\D/g, ""))} maxLength={ROOM_CODE_LENGTH} inputMode="numeric" autoComplete="off" />
             </label>
           </p>
           <p>

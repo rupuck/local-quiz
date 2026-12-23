@@ -81,15 +81,18 @@ after(() => {
 
 describe("shared validators", () => {
   it("accept well-formed and reject malformed payloads", () => {
-    assert.equal(parseJoin({ roomCode: " abcd ", nickname: " Ann " }).ok, true);
-    for (const bad of [null, undefined, [], "x", 7, {}, { roomCode: "ABCD" }, { roomCode: "ABCD", nickname: 1 },
-      { roomCode: "ABCD", nickname: "" }, { roomCode: "ABCD", nickname: "x".repeat(21) },
-      { roomCode: "ABCD", nickname: "bad\u0007" }, { roomCode: "ABCD", nickname: "ok", extra: 1 },
-      { roomCode: "ABIO", nickname: "ok" }]) {
+    assert.equal(parseJoin({ roomCode: " 004217 ", nickname: " Ann " }).ok, true);
+    const lead = parseJoin({ roomCode: "000123", nickname: "A".repeat(16) });
+    assert.ok(lead.ok && lead.value.roomCode === "000123", "leading zeroes preserved as a string");
+    for (const bad of [null, undefined, [], "x", 7, {}, { roomCode: "123456" }, { roomCode: "123456", nickname: 1 },
+      { roomCode: "123456", nickname: "" }, { roomCode: "123456", nickname: "x".repeat(17) },
+      { roomCode: "123456", nickname: "bad\u0007" }, { roomCode: "123456", nickname: "ok", extra: 1 },
+      { roomCode: 123456, nickname: "ok" }, { roomCode: "12345", nickname: "ok" }, { roomCode: "1234567", nickname: "ok" },
+      { roomCode: "ABCDEF", nickname: "ok" }]) {
       assert.equal(parseJoin(bad).ok, false, JSON.stringify(bad));
     }
-    assert.equal(parseReconnect({ roomCode: "ABCD", nickname: "Ann" }).ok, false);
-    assert.equal(parseReconnect({ roomCode: "ABCD", token: "short" }).ok, false);
+    assert.equal(parseReconnect({ roomCode: "123456", nickname: "Ann" }).ok, false);
+    assert.equal(parseReconnect({ roomCode: "123456", token: "short" }).ok, false);
     assert.equal(parseCreateRoom({}).ok, true);
     assert.equal(parseCreateRoom({ a: 1 }).ok, false);
   });
@@ -108,7 +111,7 @@ describe("room identity over Socket.IO", () => {
     const created = await call(host, "room:create", {});
     assert.equal(created.ok, true);
     const roomCode: string = created.roomCode;
-    assert.match(roomCode, /^[A-HJ-NP-Z2-9]{4}$/);
+    assert.match(roomCode, /^\d{6}$/);
     assert.deepEqual(created.snapshot.players, []);
 
     // A player cannot create rooms, even knowing the room code.
@@ -120,7 +123,7 @@ describe("room identity over Socket.IO", () => {
     assert.equal(joinA.ok, true);
     assert.match(joinA.token, /^[A-Za-z0-9_-]{43}$/);
     await hostSees1;
-    const joinB = await call(bob, "player:join", { roomCode: roomCode.toLowerCase(), nickname: "Bob" });
+    const joinB = await call(bob, "player:join", { roomCode: ` ${roomCode} `, nickname: "Bob" });
     assert.equal(joinB.ok, true);
     assert.equal(joinB.snapshot.players.length, 2);
     assert.notEqual(joinA.playerId, joinB.playerId);
@@ -145,10 +148,10 @@ describe("room identity over Socket.IO", () => {
     assert.equal((await call(intruder, "player:reconnect", { roomCode, nickname: "Alice" })).error.code, "INVALID_PAYLOAD");
     const forged = "A".repeat(43);
     assert.equal((await call(intruder, "player:reconnect", { roomCode, token: forged })).error.code, "INVALID_TOKEN");
-    assert.equal((await call(intruder, "player:reconnect", { roomCode: "ZZZZ", token: joinA.token })).ok, false);
+    assert.equal((await call(intruder, "player:reconnect", { roomCode: roomCode === "000000" ? "000001" : "000000", token: joinA.token })).ok, false);
 
     // Malformed input is rejected without crashing the server.
-    for (const bad of [null, [], "x", { roomCode }, { roomCode, nickname: 5 }, { roomCode, nickname: "x".repeat(21) }, { roomCode, nickname: "ok", extra: true }]) {
+    for (const bad of [null, [], "x", { roomCode }, { roomCode, nickname: 5 }, { roomCode, nickname: "x".repeat(17) }, { roomCode, nickname: "ok", extra: true }]) {
       const r = await call(intruder, "player:join", bad);
       assert.equal(r.ok, false, JSON.stringify(bad));
       assert.equal(r.error.code, "INVALID_PAYLOAD");
@@ -173,5 +176,36 @@ describe("room identity over Socket.IO", () => {
       assert.deepEqual(Object.keys(snap).sort(), ["phase", "players", "revision", "roomCode"]);
       for (const p of snap.players) assert.deepEqual(Object.keys(p).sort(), ["connected", "id", "nickname"]);
     }
+  });
+
+  it("keeps one player identity per socket", async () => {
+    const host = await client();
+    assert.equal((await call(host, "host:authorize", { hostKey })).ok, true);
+    const { roomCode } = await call(host, "room:create", {});
+    const s1 = await client();
+    const s2 = await client();
+    const a = await call(s1, "player:join", { roomCode, nickname: "Ann" });
+    const b = await call(s2, "player:join", { roomCode, nickname: "Ben" });
+    assert.ok(a.ok && b.ok);
+
+    // Idempotent resume of its own identity on an already-bound socket.
+    const again = await call(s1, "player:reconnect", { roomCode, token: a.token });
+    assert.equal(again.ok, true);
+    assert.equal(again.playerId, a.playerId);
+    assert.equal(again.snapshot.players.length, 2);
+
+    // A bound socket cannot take another identity, by token or by joining.
+    assert.equal((await call(s1, "player:reconnect", { roomCode, token: b.token })).error.code, "ALREADY_JOINED");
+    assert.equal((await call(s1, "player:join", { roomCode, nickname: "Cat" })).error.code, "ALREADY_JOINED");
+    assert.equal((await call(s1, "player:reconnect", { roomCode, token: "A".repeat(43) })).error.code, "INVALID_TOKEN");
+
+    // Ben's socket was not displaced, and closing Ann's socket marks only Ann offline.
+    const hostSees = waitSnapshot(host, (s) => s.players.some((p) => p.id === a.playerId && !p.connected));
+    const benSees = waitSnapshot(s2, (s) => s.players.some((p) => p.id === a.playerId && !p.connected));
+    s1.close();
+    const snap = await hostSees;
+    await benSees;
+    assert.equal(snap.players.length, 2);
+    assert.equal(snap.players.find((p) => p.id === b.playerId)?.connected, true);
   });
 });

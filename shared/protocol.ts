@@ -1,9 +1,10 @@
 // Shared QuizLAN room/identity contract. Used by the server, the player page and tests.
 // Everything here is public data: tokens and host keys never appear in these snapshot types.
 
-export const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-export const ROOM_CODE_LENGTH = 4;
-export const NICKNAME_MAX_LENGTH = 20;
+// Room codes are six decimal digits. They are always handled as strings so leading zeroes survive.
+export const ROOM_CODE_ALPHABET = "0123456789";
+export const ROOM_CODE_LENGTH = 6;
+export const NICKNAME_MAX_LENGTH = 16;
 export const SESSION_STORAGE_KEY = "quizlan.session.v1";
 
 const ROOM_CODE_PATTERN = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
@@ -86,7 +87,7 @@ function exactObject(input: unknown, keys: readonly string[]): Record<string, un
 
 function roomCodeOf(v: unknown): ParseResult<string> {
   if (typeof v !== "string") return bad("roomCode must be a string.");
-  const code = v.trim().toUpperCase();
+  const code = v.trim();
   return ROOM_CODE_PATTERN.test(code) ? { ok: true, value: code } : bad("roomCode is not a valid room code.");
 }
 

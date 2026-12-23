@@ -52,8 +52,8 @@ Other commands: `npm run build`, `npm run serve` (serve an existing build), `npm
 The same server also speaks Socket.IO (same port, same origin) for rooms and player identity. Room state lives in memory only, so restarting the server clears all rooms.
 
 - Host authorization: on start the server creates a random host key (or uses `QUIZLAN_HOST_KEY`, 16+ characters). `GET /api/host-key` returns it only to requests from the MacBook itself (loopback). A host connection sends `host:authorize` with that key before it may send `room:create`. The join code never grants host rights.
-- Join: a player sends `player:join` with the room code and a nickname. The server replies with a player ID and an opaque session token. The player page keeps the token in `localStorage` (same origin) under `quizlan.session.v1`.
-- Resume: after a refresh the player page sends `player:reconnect` with the room code and token. A valid token keeps the same player ID and roster entry. A nickname alone never reclaims a player; a taken nickname is rejected.
+- Join: a player sends `player:join` with the six-digit room code (always a string, so leading zeroes are kept) and a nickname of 1-16 characters. The server replies with a player ID and an opaque session token. The player page keeps the token in `localStorage` (same origin) under `quizlan.session.v1`.
+- Resume: after a refresh the player page sends `player:reconnect` with the room code and token. A valid token keeps the same player ID and roster entry. A nickname alone never reclaims a player; a taken nickname is rejected. A connection holds one player identity: it may resume its own identity again, but joining or resuming a different one is rejected.
 - Snapshots: `room:snapshot` carries only the room code, phase, revision and roster (id, nickname, connected). Tokens and the host key are never included.
 - Contract and validators: `shared/protocol.ts`.
 

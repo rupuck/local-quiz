@@ -85,7 +85,8 @@ export class RoomStore {
     return { playerId: player.id, token, snapshot: toSnapshot(room) };
   }
 
-  resume(code: string, token: string, socketId: string): { playerId: string; previousSocketId: string | null; snapshot: RoomSnapshot } {
+  // boundPlayerId is the identity this socket already holds (if any). A socket keeps one identity only.
+  resume(code: string, token: string, socketId: string, boundPlayerId?: string): { playerId: string; previousSocketId: string | null; snapshot: RoomSnapshot } {
     const room = this.requireRoom(code);
     const wanted = hashToken(token);
     let found: PlayerRecord | null = null;
@@ -93,6 +94,9 @@ export class RoomStore {
       if (timingSafeEqual(p.tokenHash, wanted)) found = p;
     }
     if (!found) throw new ProtocolError("INVALID_TOKEN", "Session token is not valid for this room.");
+    if (boundPlayerId !== undefined && found.id !== boundPlayerId) {
+      throw new ProtocolError("ALREADY_JOINED", "This connection is already bound to a different player.");
+    }
     const previousSocketId = found.socketId;
     if (!found.connected) room.revision++;
     found.connected = true;

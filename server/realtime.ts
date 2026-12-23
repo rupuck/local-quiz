@@ -128,7 +128,7 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
     socket.on("player:reconnect", (payload, ack) => {
       respond(ack, () => {
         const { roomCode, token } = must(parseReconnect(payload));
-        const resumed = store.resume(roomCode, token, socket.id);
+        const resumed = store.resume(roomCode, token, socket.id, data.playerId);
         if (resumed.previousSocketId && resumed.previousSocketId !== socket.id) {
           const old = io.sockets.sockets.get(resumed.previousSocketId);
           if (old) {
