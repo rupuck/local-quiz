@@ -1,16 +1,26 @@
 {
   "title": "Apartment Trivia",
   "scoring": {"timeLimit":20, "basePoints":1000, "speedBonus":0.3, "streakBonus":0.1, "streakCap":3},
-  "questions": [
-    {"type":"multiple_choice","text":"Which planet is known as the Red Planet?","options":["Venus","Mars","Jupiter","Mercury"],"answer":1},
-    {"type":"true_false","text":"A hexagon has six sides.","answer":0},
-    {"type":"multiple_choice","text":"What is the capital of Japan?","options":["Kyoto","Osaka","Tokyo","Sapporo"],"answer":2},
-    {"type":"multiple_choice","text":"Which instrument typically has 88 keys?","options":["Guitar","Violin","Trumpet","Piano"],"answer":3},
-    {"type":"true_false","text":"An octopus has eight arms.","answer":0},
-    {"type":"multiple_choice","text":"Which of these numbers is prime?","options":["9","15","17","21"],"answer":2},
-    {"type":"multiple_choice","text":"Which gas do plants absorb during photosynthesis?","options":["Helium","Carbon dioxide","Oxygen","Hydrogen"],"answer":1},
-    {"type":"true_false","text":"Water expands when it freezes.","answer":0},
-    {"type":"multiple_choice","text":"In chess, which piece moves in an L shape?","options":["Rook","Bishop","Queen","Knight"],"answer":3},
-    {"type":"multiple_choice","text":"Which ocean is the largest?","options":["Pacific","Indian","Atlantic","Arctic"],"answer":0,"points":1500}
+  "sections": [
+    {
+      "title": "Science",
+      "questions": [
+        {"type":"multiple_choice","text":"Which planet is known as the Red Planet?","options":["Venus","Mars","Jupiter","Mercury"],"answer":1},
+        {"type":"true_false","text":"An octopus has eight arms.","answer":0},
+        {"type":"multiple_choice","text":"Which gas do plants absorb during photosynthesis?","options":["Helium","Carbon dioxide","Oxygen","Hydrogen"],"answer":1},
+        {"type":"true_false","text":"Water expands when it freezes.","answer":0}
+      ]
+    },
+    {
+      "title": "Fun Facts",
+      "questions": [
+        {"type":"true_false","text":"A hexagon has six sides.","answer":0},
+        {"type":"multiple_choice","text":"What is the capital of Japan?","options":["Kyoto","Osaka","Tokyo","Sapporo"],"answer":2},
+        {"type":"multiple_choice","text":"Which instrument typically has 88 keys?","options":["Guitar","Violin","Trumpet","Piano"],"answer":3},
+        {"type":"multiple_choice","text":"Which of these numbers is prime?","options":["9","15","17","21"],"answer":2},
+        {"type":"multiple_choice","text":"In chess, which piece moves in an L shape?","options":["Rook","Bishop","Queen","Knight"],"answer":3},
+        {"type":"multiple_choice","text":"Which ocean is the largest?","options":["Pacific","Indian","Atlantic","Arctic"],"answer":0,"points":1500}
+      ]
+    }
   ]
 }

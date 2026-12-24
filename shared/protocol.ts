@@ -21,6 +21,7 @@ export type ErrorCode =
   | "ROOM_FULL"
   | "SERVER_FULL"
   | "ROOM_LOCKED"
+  | "QUIZ_UNAVAILABLE"
   | "INVALID_ACTION"
   | "INTERNAL";
 
@@ -44,7 +45,22 @@ export type Ack<T extends object = object> =
 export interface HostAuthorizePayload {
   hostKey: string;
 }
-export type CreateRoomPayload = Record<string, never>;
+export interface QuizOption {
+  id: string;
+  title: string;
+  filename: string;
+  questionCount: number;
+}
+
+export interface QuizList {
+  defaultId: string;
+  quizzes: QuizOption[];
+  issues: Array<{ filename: string; message: string }>;
+}
+
+export interface CreateRoomPayload {
+  quizId?: string;
+}
 export interface JoinPayload {
   roomCode: string;
   nickname: string;
@@ -62,6 +78,7 @@ export type ReconnectResult = Ack<{ roomCode: string; playerId: string; snapshot
 // Server handlers receive `unknown` payloads and must validate them with the parsers below.
 export interface ClientToServerEvents {
   "host:authorize": (payload: unknown, ack: (result: AuthorizeResult) => void) => void;
+  "quiz:list": (payload: unknown, ack: (result: Ack<QuizList>) => void) => void;
   "room:create": (payload: unknown, ack: (result: CreateRoomResult) => void) => void;
   "room:current": (payload: unknown, ack: (result: Ack<{ snapshot: RoomSnapshot | null }>) => void) => void;
   "room:close": (payload: unknown, ack: (result: Ack) => void) => void;
@@ -123,10 +140,21 @@ export function parseHostAuthorize(input: unknown): ParseResult<HostAuthorizePay
   return { ok: true, value: { hostKey: key } };
 }
 
-export function parseCreateRoom(input: unknown): ParseResult<CreateRoomPayload> {
+export function parseEmptyPayload(input: unknown): ParseResult<Record<string, never>> {
   const obj = exactObject(input, []);
   if (typeof obj === "string") return bad(obj);
   return { ok: true, value: {} };
+}
+
+export function parseCreateRoom(input: unknown): ParseResult<CreateRoomPayload> {
+  const obj = exactObject(input, ["quizId"]);
+  if (typeof obj === "string") return bad(obj);
+  const { quizId } = obj;
+  if (quizId === undefined) return { ok: true, value: {} };
+  if (typeof quizId !== "string" || !quizId || quizId.length > 255 || /[/\\]/.test(quizId) || CONTROL_CHARS.test(quizId)) {
+    return bad("Choose a quiz from the list.");
+  }
+  return { ok: true, value: { quizId } };
 }
 
 export function parseJoin(input: unknown): ParseResult<JoinPayload> {

@@ -4,9 +4,10 @@ import { networkInterfaces } from "node:os";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { attachRealtime, isLocalHostRequest, resolveHostKey } from "./realtime";
-import { loadQuiz } from "./quiz";
+import { QuizCatalog } from "./quiz-catalog";
 
 const DIST = resolve(fileURLToPath(new URL("../dist", import.meta.url)));
+const QUIZZES = resolve(fileURLToPath(new URL("../quizzes", import.meta.url)));
 
 interface Candidate {
   name: string;
@@ -108,6 +109,7 @@ const TYPES: Record<string, string> = {
   ".png": "image/png",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
+  ".mp3": "audio/mpeg",
   ".map": "application/json",
 };
 
@@ -199,13 +201,8 @@ const server = createServer((req, res) => {
   });
 });
 
-try {
-  const quiz = await loadQuiz(process.env.QUIZLAN_QUIZ || new URL("../quizzes/sample.json", import.meta.url));
-  attachRealtime(server, { hostKey, quiz });
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exit(1);
-}
+const defaultQuiz = process.env.QUIZLAN_QUIZ || join(QUIZZES, "sample.json");
+attachRealtime(server, { hostKey, catalog: new QuizCatalog(QUIZZES, resolve(defaultQuiz)) });
 
 server.on("clientError", (_err, socket) => {
   if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");

@@ -106,6 +106,7 @@ export class Game {
         answered: this.answers.size,
         participants: this.scores.size,
       };
+      if (q.section !== undefined) round.section = q.section;
       if (this.phase === "reveal") {
         round.correctChoice = q.answer;
         round.counts = this.counts;

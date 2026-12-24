@@ -18,6 +18,7 @@ export interface Standing {
 export interface RoundView {
   id: number;
   text: string;
+  section?: string;
   choices: readonly string[];
   remainingMs: number;
   durationMs: number;

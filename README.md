@@ -12,7 +12,7 @@ npm start
 ```
 
 1. Open `http://localhost:3000/` on the MacBook. Share or mirror that window to the TV. Use **Fullscreen** if it helps.
-2. Select **Open lobby**. Players scan the QR code, or open the displayed URL and type the six-digit room code. Each player chooses a nickname of up to 16 characters.
+2. Choose a **Question set**, then select **Open lobby**. Players scan the QR code, or open the displayed URL and type the six-digit room code. Each player chooses a nickname of up to 16 characters. Use **Mute music** on the host screen to silence the lobby track.
 3. Check the roster and start the quiz. Players read the question on the TV and tap the matching letter and shape on their phones.
 4. Let the timer run to reveal, then select **Show standings** and **Next**. Use **Pause**, **Resume**, or **Skip question** when needed.
 5. At the end, the podium and full standings stay on screen until you select **Close game**.
@@ -26,13 +26,17 @@ QUIZLAN_HOST_IP=192.168.1.20 npm start
 
 ## Use your own questions
 
-Copy [quizzes/sample.json](quizzes/sample.json), edit the copy, and pass its path to QuizLAN before starting.
+Copy [quizzes/sample.json](quizzes/sample.json) to a new `.json` file in `quizzes/` and edit the copy. Select **Refresh sets** on the host screen after adding or editing a file. Choose the set by its title and question count. After **Close game**, you can choose another set on the same server.
+
+To preselect a quiz at startup, pass its path with `QUIZLAN_QUIZ`.
 
 ```sh
 QUIZLAN_QUIZ=quizzes/my-quiz.json npm start
 ```
 
-Each question needs text, an answer, and a type. Use `multiple_choice` with two to four options, or `true_false` with the default True and False options. `answer` is the zero-based index of the correct option. An optional `timeLimit` and `points` on each question override the quiz defaults. QuizLAN validates the file at startup and reports the question or field if it cannot load it.
+Each question needs text, an answer, and a type. Use `multiple_choice` with two to four options, or `true_false` with the default True and False options. `answer` is the zero-based index of the correct option. An optional `timeLimit` and `points` on each question override the quiz defaults. The picker shows validation errors beside the affected filenames. QuizLAN checks the selected file again when you open the lobby.
+
+Use `sections` to group questions by category, as in the sample quiz. Each section has a `title` and its own `questions` list. To run 10 Science questions followed by 10 Fun Facts questions, put the Science section first and add 10 questions to each list. The host screen shows the section title during each question and its reveal. Question numbering and scores run across the whole quiz. For a quiz without categories, use a single top-level `questions` list.
 
 The quiz can set `basePoints`, `timeLimit`, `speedBonus`, `streakBonus`, and `streakCap` under `scoring`. Correct answers earn base points, a speed bonus proportional to time remaining, and a capped bonus for the prior streak. A wrong or missed answer breaks a streak. A host skip leaves the scores and streaks as they were.
 

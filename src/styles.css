@@ -10,10 +10,10 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 280px; background: radial-gradient(ellipse at 75% 0%, #29483f 0%, #152527 50%, #111e20 100%); }
-button, input { font: inherit; }
+button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .58; }
-button:focus-visible, input:focus-visible { outline: 3px solid #f8f5e9; outline-offset: 4px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #f8f5e9; outline-offset: 4px; }
 h1, h2, p, ol, ul { margin: 0; }
 h2 { font-size: clamp(1.6rem, 3.7vw, 3.5rem); line-height: 1.05; letter-spacing: -.04em; }
 .masthead { min-height: 4.5rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-bottom: 1px solid var(--line); }
@@ -31,6 +31,10 @@ h2 { font-size: clamp(1.6rem, 3.7vw, 3.5rem); line-height: 1.05; letter-spacing:
 .host-content { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1rem; padding: 1.4rem 0; }
 .launch { display: grid; justify-items: start; gap: 1.25rem; padding: clamp(1rem, 6vw, 5rem) 0; }
 .launch h2 { font-size: clamp(2.6rem, 9vw, 7rem); }
+.quiz-picker { display: grid; gap: .5rem; width: min(100%, 36rem); }
+.quiz-picker label { font-weight: 650; }
+.quiz-picker select { width: 100%; min-width: 0; min-height: 2.85rem; padding: .55rem .75rem; color: inherit; background: var(--surface); border: 1px solid #5c7771; border-radius: .65rem; }
+.quiz-issues { padding-left: 2rem; }
 .lobby-grid { display: grid; grid-template-columns: minmax(16rem, .9fr) minmax(15rem, 1.1fr); gap: clamp(1rem, 4vw, 4rem); align-items: start; }
 .join-panel, .roster-panel, .player-panel, .results { background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; padding: clamp(1rem, 3vw, 2rem); display: grid; gap: .8rem; }
 .join-panel { justify-items: center; text-align: center; }
@@ -47,6 +51,7 @@ h2 { font-size: clamp(1.6rem, 3.7vw, 3.5rem); line-height: 1.05; letter-spacing:
 .host-controls { position: sticky; bottom: 0; justify-content: flex-end; background: #182729; border-top: 1px solid var(--line); padding: .8rem 0; }
 .round-screen { display: grid; gap: clamp(.9rem, 3vw, 2rem); }
 .round-screen h2 { font-size: clamp(2rem, 5.6vw, 5rem); text-wrap: balance; }
+.round-section { margin-bottom: .4rem; color: var(--accent); font-size: clamp(1.05rem, 2vw, 1.6rem); font-weight: 700; overflow-wrap: anywhere; }
 .round-meta { justify-content: space-between; color: var(--muted); }
 .timer { display: flex; align-items: center; gap: .55rem; color: var(--accent); font-variant-numeric: tabular-nums; }
 .timer strong { min-width: 1.7rem; }

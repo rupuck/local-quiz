@@ -3,9 +3,10 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Server, type Socket } from "socket.io";
 import { Game, GameError } from "./game";
 import type { HostAction } from "../shared/game";
-import type { Quiz } from "./quiz";
+import type { QuizCatalog } from "./quiz-catalog";
 import {
   parseCreateRoom,
+  parseEmptyPayload,
   parseHostAuthorize,
   parseJoin,
   parseReconnect,
@@ -53,10 +54,10 @@ function must<T>(parsed: ParseResult<T>): T {
   return parsed.value;
 }
 
-function respond<R extends object>(ack: unknown, work: () => R): void {
+async function respond<R extends object>(ack: unknown, work: () => R | Promise<R>): Promise<void> {
   const reply = typeof ack === "function" ? (ack as (r: Ack<R>) => void) : () => undefined;
   try {
-    reply({ ok: true, ...work() });
+    reply({ ok: true, ...await work() });
   } catch (err) {
     if (err instanceof ProtocolError) {
       reply({ ok: false, error: { code: err.code, message: err.message } });
@@ -69,10 +70,10 @@ function respond<R extends object>(ack: unknown, work: () => R): void {
   }
 }
 
-export function attachRealtime(httpServer: HttpServer, options: { hostKey: string; quiz: Quiz; store?: RoomStore }): Server {
+export function attachRealtime(httpServer: HttpServer, options: { hostKey: string; catalog: QuizCatalog; store?: RoomStore }): Server {
   const store = options.store ?? new RoomStore();
   const hostKeyDigest = digest(options.hostKey);
-  let active: { code: string; game: Game } | null = null;
+  let active: { code: string; quizId: string; game: Game } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
@@ -149,14 +150,37 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
       });
     });
 
-    socket.on("room:create", (payload, ack) => {
-      respond(ack, () => {
+    socket.on("quiz:list", (payload, ack) => {
+      void respond(ack, () => {
         requireHost(data);
-        must(parseCreateRoom(payload));
-        const existing = attachHost();
-        if (existing) return { roomCode: existing.roomCode, snapshot: existing };
+        must(parseEmptyPayload(payload));
+        return options.catalog.list();
+      });
+    });
+
+    socket.on("room:create", (payload, ack) => {
+      void respond(ack, async () => {
+        requireHost(data);
+        const { quizId } = must(parseCreateRoom(payload));
+        const selectedId = quizId ?? options.catalog.defaultId;
+        const findExisting = () => {
+          if (active && quizId !== undefined && active.quizId !== quizId) {
+            throw new GameError("A lobby is already open with another quiz. Refresh to reopen it.");
+          }
+          const snapshot = attachHost();
+          return snapshot && { roomCode: snapshot.roomCode, snapshot };
+        };
+        const existing = findExisting();
+        if (existing) return existing;
+
+        const selected = await options.catalog.load(selectedId);
+        if (!socket.connected) throw new GameError("The host disconnected before the lobby opened.");
+        // Another host tab may have opened a lobby while this file was being read.
+        const concurrent = findExisting();
+        if (concurrent) return concurrent;
+        if (!selected.ok) throw new ProtocolError("QUIZ_UNAVAILABLE", selected.message);
         const snapshot = store.createRoom();
-        active = { code: snapshot.roomCode, game: new Game(options.quiz) };
+        active = { code: snapshot.roomCode, quizId: selectedId, game: new Game(selected.value) };
         attachHost();
         return { roomCode: snapshot.roomCode, snapshot };
       });
@@ -165,7 +189,7 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
     socket.on("room:current", (payload, ack) => {
       respond(ack, () => {
         requireHost(data);
-        must(parseCreateRoom(payload));
+        must(parseEmptyPayload(payload));
         return { snapshot: attachHost() };
       });
     });
@@ -236,7 +260,7 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
 
     socket.on("room:close", (payload, ack) => {
       respond(ack, () => {
-        must(parseCreateRoom(payload));
+        must(parseEmptyPayload(payload));
         const { code, game } = hostGame(data);
         if (game.currentPhase !== "finished") throw new GameError("End the quiz before closing this room.");
         const roomChannel = channel(code);

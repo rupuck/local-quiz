@@ -3,8 +3,9 @@
 // not a physical phone run. Requires `npm run build` first (the server needs dist/).
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -13,6 +14,8 @@ import { parseCreateRoom, parseJoin, parseReconnect, type RoomSnapshot } from ".
 import type { GameView, PlayerGameView } from "../shared/game";
 import { Game } from "../server/game";
 import { parseQuiz } from "../server/quiz";
+import { QuizCatalog } from "../server/quiz-catalog";
+import { attachRealtime } from "../server/realtime";
 
 let child: ChildProcess;
 let base = "";
@@ -32,8 +35,8 @@ function freePort(): Promise<number> {
   });
 }
 
-function client(): Promise<Socket> {
-  const s = io(base, { transports: ["websocket"], forceNew: true, reconnection: false });
+function client(url = base): Promise<Socket> {
+  const s = io(url, { transports: ["websocket"], forceNew: true, reconnection: false });
   sockets.push(s);
   s.on("room:snapshot", (snap: RoomSnapshot) => allSnapshots.push(snap));
   return new Promise((resolve, reject) => {
@@ -120,6 +123,8 @@ describe("shared validators", () => {
     assert.equal(parseReconnect({ roomCode: "123456", nickname: "Ann" }).ok, false);
     assert.equal(parseReconnect({ roomCode: "123456", token: "short" }).ok, false);
     assert.equal(parseCreateRoom({}).ok, true);
+    assert.equal(parseCreateRoom({ quizId: "quiz.json" }).ok, true);
+    assert.equal(parseCreateRoom({ quizId: "../quiz.json" }).ok, false);
     assert.equal(parseCreateRoom({ a: 1 }).ok, false);
   });
 });
@@ -134,6 +139,9 @@ describe("room identity over Socket.IO", () => {
     assert.equal((await call(host, "room:create", {})).error.code, "UNAUTHORIZED");
     assert.equal((await call(host, "host:authorize", { hostKey: "wrong-key-value-123" })).error.code, "UNAUTHORIZED");
     assert.equal((await call(host, "host:authorize", { hostKey })).ok, true);
+    const sets = await call(host, "quiz:list", {});
+    assert.equal(sets.defaultId, "@default");
+    assert.ok(sets.quizzes.some((quiz: { id: string; filename: string }) => quiz.id === sets.defaultId && quiz.filename === "quick.json"));
     const created = await call(host, "room:create", {});
     assert.equal(created.ok, true);
     const roomCode: string = created.roomCode;
@@ -228,9 +236,11 @@ describe("room identity over Socket.IO", () => {
 
     for (let index = 0; index < quiz.questions.length; index++) {
       const roundId = index + 1;
+      const section = index < 4 ? "Science" : "Fun Facts";
       const started = waitGame(host, (state) => state.phase === "question" && state.round?.id === roundId);
       assert.equal((await call(host, "game:control", { action: index ? "next" : "start" })).ok, true);
       const round = (await started).round!;
+      assert.equal(round.section, section);
       assert.equal(round.correctChoice, undefined);
       assert.equal(round.counts, undefined);
       const correct = quiz.questions[index].answer;
@@ -254,6 +264,7 @@ describe("room identity over Socket.IO", () => {
         assert.deepEqual((await personal).answer, { roundId, choice: correct });
       }
       const result = await revealed;
+      assert.equal(result.round?.section, section);
       assert.equal(result.round?.correctChoice, correct);
       assert.equal(result.round?.counts?.[correct], answering.length);
       if (!index) assert.equal((await call(clients[7], "game:answer", { roundId, choice: correct })).ok, false);
@@ -276,6 +287,76 @@ describe("room identity over Socket.IO", () => {
     assert.ok(board.every((p) => p.score > 0));
     assert.equal(board[0].rank, 1);
   });
+});
+
+it("picks a validated quiz before opening each lobby", async () => {
+  const directory = join(fixtureDir, "catalog");
+  await mkdir(directory);
+  const firstPath = join(directory, "first.json");
+  const secondPath = join(directory, "second.json");
+  const firstQuestion = { type: "true_false", text: "Opening question from the first set", answer: 0 };
+  const secondQuestion = { ...firstQuestion, text: "Opening question from the second set" };
+  const secondFile = JSON.stringify({ title: "Second quiz", questions: [secondQuestion, firstQuestion] });
+  await writeFile(firstPath, JSON.stringify({ title: "First quiz", questions: [firstQuestion] }));
+  await writeFile(secondPath, secondFile);
+  await writeFile(join(directory, "invalid.json"), "{}");
+
+  const server = createHttpServer();
+  const realtime = attachRealtime(server, { hostKey, catalog: new QuizCatalog(directory, firstPath) });
+  try {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address() as { port: number };
+    const url = `http://127.0.0.1:${address.port}`;
+    const host = await client(url);
+    const player = await client(url);
+    assert.equal((await call(player, "quiz:list", {})).error.code, "UNAUTHORIZED");
+    assert.equal((await call(host, "host:authorize", { hostKey })).ok, true);
+    const list = await call(host, "quiz:list", {});
+    assert.deepEqual(list.quizzes, [
+      { id: "first.json", filename: "first.json", title: "First quiz", questionCount: 1 },
+      { id: "second.json", filename: "second.json", title: "Second quiz", questionCount: 2 },
+    ]);
+    assert.equal(list.defaultId, "first.json");
+    assert.deepEqual(list.issues.map((issue: { filename: string }) => issue.filename), ["invalid.json"]);
+    assert.equal((await call(host, "room:current", {})).snapshot, null);
+
+    // A previously listed set may have been removed while the host was deciding.
+    await rm(secondPath);
+    assert.equal((await call(host, "room:create", { quizId: "second.json" })).error.code, "QUIZ_UNAVAILABLE");
+    assert.equal((await call(host, "room:create", { quizId: "invalid.json" })).error.code, "QUIZ_UNAVAILABLE");
+    assert.equal((await call(host, "room:current", {})).snapshot, null);
+    await writeFile(secondPath, secondFile);
+
+    const firstLobby = waitGame(host, (state) => state.phase === "lobby");
+    const first = await call(host, "room:create", { quizId: "second.json" });
+    assert.equal(first.ok, true);
+    assert.equal((await firstLobby).title, "Second quiz");
+    assert.equal((await call(host, "room:create", { quizId: "first.json" })).ok, false);
+    assert.equal((await call(player, "player:join", { roomCode: first.roomCode, nickname: "Player" })).ok, true);
+    const round = waitGame(host, (state) => state.phase === "question");
+    assert.equal((await call(host, "game:control", { action: "start" })).ok, true);
+    const currentRound = (await round).round;
+    assert.equal(currentRound?.text, secondQuestion.text);
+    assert.equal(currentRound?.section, undefined);
+    assert.equal((await call(host, "game:control", { action: "end" })).ok, true);
+    assert.equal((await call(host, "room:close", {})).ok, true);
+
+    const nextLobby = waitGame(host, (state) => state.phase === "lobby");
+    assert.equal((await call(host, "room:create", { quizId: "first.json" })).ok, true);
+    assert.equal((await nextLobby).title, "First quiz");
+  } finally {
+    await realtime.close();
+  }
+});
+
+it("validates section titles, question lists and the combined question limit", () => {
+  const question = { type: "true_false", text: "Ice floats on water.", answer: 0 };
+  const quiz = (sections: unknown[]) => parseQuiz({ title: "Example", sections });
+  assert.throws(() => quiz([{ title: " ", questions: [question] }]), /sections\[1\]\.title/);
+  assert.throws(() => quiz([{ title: "Science", questions: [] }]), /sections\[1\]\.questions/);
+  assert.throws(() => quiz([{ title: "Science", questions: Array(100).fill(question) },
+    { title: "Fun Facts", questions: [question] }]), /100 questions in total/);
+  assert.throws(() => parseQuiz({ title: "Example", questions: [question], sections: [] }), /either questions or sections/);
 });
 
 it("validates quiz fields and ranks equal scores together", () => {
