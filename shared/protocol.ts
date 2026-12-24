@@ -1,0 +1,139 @@
+// Shared QuizLAN room/identity contract. Used by the server, the player page and tests.
+// Everything here is public data: tokens and host keys never appear in these snapshot types.
+
+// Room codes are six decimal digits. They are always handled as strings so leading zeroes survive.
+export const ROOM_CODE_ALPHABET = "0123456789";
+export const ROOM_CODE_LENGTH = 6;
+export const NICKNAME_MAX_LENGTH = 16;
+export const SESSION_STORAGE_KEY = "quizlan.session.v1";
+
+const ROOM_CODE_PATTERN = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
+// 32 random bytes, base64url without padding.
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/;
+
+export type ErrorCode =
+  | "INVALID_PAYLOAD"
+  | "UNAUTHORIZED"
+  | "ROOM_NOT_FOUND"
+  | "NICKNAME_TAKEN"
+  | "INVALID_TOKEN"
+  | "ALREADY_JOINED"
+  | "ROOM_FULL"
+  | "SERVER_FULL"
+  | "INTERNAL";
+
+export interface RosterEntry {
+  id: string;
+  nickname: string;
+  connected: boolean;
+}
+
+export interface RoomSnapshot {
+  roomCode: string;
+  phase: "lobby";
+  revision: number;
+  players: RosterEntry[];
+}
+
+export type Ack<T extends object = object> =
+  | ({ ok: true } & T)
+  | { ok: false; error: { code: ErrorCode; message: string } };
+
+export interface HostAuthorizePayload {
+  hostKey: string;
+}
+export type CreateRoomPayload = Record<string, never>;
+export interface JoinPayload {
+  roomCode: string;
+  nickname: string;
+}
+export interface ReconnectPayload {
+  roomCode: string;
+  token: string;
+}
+
+export type AuthorizeResult = Ack;
+export type CreateRoomResult = Ack<{ roomCode: string; snapshot: RoomSnapshot }>;
+export type JoinResult = Ack<{ roomCode: string; playerId: string; token: string; snapshot: RoomSnapshot }>;
+export type ReconnectResult = Ack<{ roomCode: string; playerId: string; snapshot: RoomSnapshot }>;
+
+// Server handlers receive `unknown` payloads and must validate them with the parsers below.
+export interface ClientToServerEvents {
+  "host:authorize": (payload: unknown, ack: (result: AuthorizeResult) => void) => void;
+  "room:create": (payload: unknown, ack: (result: CreateRoomResult) => void) => void;
+  "player:join": (payload: unknown, ack: (result: JoinResult) => void) => void;
+  "player:reconnect": (payload: unknown, ack: (result: ReconnectResult) => void) => void;
+}
+
+export interface ServerToClientEvents {
+  "room:snapshot": (snapshot: RoomSnapshot) => void;
+}
+
+export type ParseResult<T> = { ok: true; value: T } | { ok: false; message: string };
+
+const bad = (message: string): { ok: false; message: string } => ({ ok: false, message });
+
+function exactObject(input: unknown, keys: readonly string[]): Record<string, unknown> | string {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return "Payload must be an object.";
+  const proto = Object.getPrototypeOf(input);
+  if (proto !== Object.prototype && proto !== null) return "Payload must be a plain object.";
+  const obj = input as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!keys.includes(key)) return "Payload has an unexpected field.";
+  }
+  return obj;
+}
+
+function roomCodeOf(v: unknown): ParseResult<string> {
+  if (typeof v !== "string") return bad("roomCode must be a string.");
+  const code = v.trim();
+  return ROOM_CODE_PATTERN.test(code) ? { ok: true, value: code } : bad("roomCode is not a valid room code.");
+}
+
+function nicknameOf(v: unknown): ParseResult<string> {
+  if (typeof v !== "string") return bad("nickname must be a string.");
+  const nick = v.normalize("NFC").trim();
+  const length = Array.from(nick).length;
+  if (length < 1 || length > NICKNAME_MAX_LENGTH) return bad(`nickname must be 1-${NICKNAME_MAX_LENGTH} characters.`);
+  if (CONTROL_CHARS.test(nick)) return bad("nickname contains control characters.");
+  return { ok: true, value: nick };
+}
+
+function tokenOf(v: unknown): ParseResult<string> {
+  return typeof v === "string" && TOKEN_PATTERN.test(v) ? { ok: true, value: v } : bad("token is malformed.");
+}
+
+export function parseHostAuthorize(input: unknown): ParseResult<HostAuthorizePayload> {
+  const obj = exactObject(input, ["hostKey"]);
+  if (typeof obj === "string") return bad(obj);
+  const key = obj.hostKey;
+  if (typeof key !== "string" || key.length < 1 || key.length > 256) return bad("hostKey must be a string of 1-256 characters.");
+  return { ok: true, value: { hostKey: key } };
+}
+
+export function parseCreateRoom(input: unknown): ParseResult<CreateRoomPayload> {
+  const obj = exactObject(input, []);
+  if (typeof obj === "string") return bad(obj);
+  return { ok: true, value: {} };
+}
+
+export function parseJoin(input: unknown): ParseResult<JoinPayload> {
+  const obj = exactObject(input, ["roomCode", "nickname"]);
+  if (typeof obj === "string") return bad(obj);
+  const roomCode = roomCodeOf(obj.roomCode);
+  if (!roomCode.ok) return roomCode;
+  const nickname = nicknameOf(obj.nickname);
+  if (!nickname.ok) return nickname;
+  return { ok: true, value: { roomCode: roomCode.value, nickname: nickname.value } };
+}
+
+export function parseReconnect(input: unknown): ParseResult<ReconnectPayload> {
+  const obj = exactObject(input, ["roomCode", "token"]);
+  if (typeof obj === "string") return bad(obj);
+  const roomCode = roomCodeOf(obj.roomCode);
+  if (!roomCode.ok) return roomCode;
+  const token = tokenOf(obj.token);
+  if (!token.ok) return token;
+  return { ok: true, value: { roomCode: roomCode.value, token: token.value } };
+}
