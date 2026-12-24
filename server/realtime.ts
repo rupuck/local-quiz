@@ -1,6 +1,9 @@
 import type { IncomingMessage, Server as HttpServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Server, type Socket } from "socket.io";
+import { Game, GameError } from "./game";
+import type { HostAction } from "../shared/game";
+import type { Quiz } from "./quiz";
 import {
   parseCreateRoom,
   parseHostAuthorize,
@@ -19,9 +22,14 @@ interface SocketData {
   hostRoom?: string;
   roomCode?: string;
   playerId?: string;
+  joinWindow?: number;
+  joinAttempts?: number;
+  answerWindow?: number;
+  answerAttempts?: number;
 }
 
 const MAX_AUTH_FAILURES = 5;
+const HOST_ACTIONS: readonly HostAction[] = ["start", "pause", "resume", "skip", "next", "end"];
 const channel = (code: string): string => `room:${code}`;
 const digest = (s: string): Buffer => createHash("sha256").update(s).digest();
 
@@ -52,6 +60,8 @@ function respond<R extends object>(ack: unknown, work: () => R): void {
   } catch (err) {
     if (err instanceof ProtocolError) {
       reply({ ok: false, error: { code: err.code, message: err.message } });
+    } else if (err instanceof GameError) {
+      reply({ ok: false, error: { code: "INVALID_ACTION", message: err.message } });
     } else {
       console.error("Realtime handler failed:", err instanceof Error ? err.message : err);
       reply({ ok: false, error: { code: "INTERNAL", message: "Internal error." } });
@@ -59,9 +69,11 @@ function respond<R extends object>(ack: unknown, work: () => R): void {
   }
 }
 
-export function attachRealtime(httpServer: HttpServer, options: { hostKey: string; store?: RoomStore }): Server {
+export function attachRealtime(httpServer: HttpServer, options: { hostKey: string; quiz: Quiz; store?: RoomStore }): Server {
   const store = options.store ?? new RoomStore();
   const hostKeyDigest = digest(options.hostKey);
+  let active: { code: string; game: Game } | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
     serveClient: false,
@@ -71,7 +83,7 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
       const origin = req.headers.origin;
       if (!origin) return callback(null, true);
       try {
-        callback(null, new URL(origin).host === req.headers.host);
+        callback(null, new URL(origin).origin === new URL("http://" + req.headers.host).origin);
       } catch {
         callback(null, false);
       }
@@ -83,8 +95,46 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
     if (snapshot) io.to(channel(code)).emit("room:snapshot", snapshot);
   };
 
+  const publishGame = (): void => {
+    if (!active) return;
+    const { code, game } = active;
+    const roomChannel = channel(code);
+    io.to(roomChannel).emit("game:snapshot", game.view(Date.now(), store.isLocked(code)));
+    for (const id of io.sockets.adapter.rooms.get(roomChannel) ?? []) {
+      const player = io.sockets.sockets.get(id);
+      const playerId = (player?.data as SocketData | undefined)?.playerId;
+      if (playerId) player?.emit("game:player", game.playerView(playerId));
+    }
+    clearTimeout(timer);
+    const deadline = game.runningDeadline;
+    if (deadline !== null) timer = setTimeout(() => {
+      if (active?.game === game) {
+        game.advanceClock(Date.now());
+        publishGame();
+      }
+    }, Math.max(1, deadline - Date.now()));
+  };
+
+  const requireHost = (data: SocketData): void => {
+    if (!data.isHost) throw new ProtocolError("UNAUTHORIZED", "Host authorization required.");
+  };
+
+  const hostGame = (data: SocketData): { code: string; game: Game } => {
+    requireHost(data);
+    if (!active || data.hostRoom !== active.code) throw new GameError("Open the room first.");
+    return active;
+  };
+
   io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents>) => {
     const data = socket.data as SocketData;
+
+    const attachHost = (): ReturnType<RoomStore["getSnapshot"]> => {
+      if (!active) return null;
+      data.hostRoom = active.code;
+      void socket.join(channel(active.code));
+      publishGame();
+      return store.getSnapshot(active.code);
+    };
 
     socket.on("host:authorize", (payload, ack) => {
       respond(ack, () => {
@@ -101,19 +151,122 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
 
     socket.on("room:create", (payload, ack) => {
       respond(ack, () => {
-        if (!data.isHost) throw new ProtocolError("UNAUTHORIZED", "Host authorization required.");
+        requireHost(data);
         must(parseCreateRoom(payload));
-        const existing = data.hostRoom ? store.getSnapshot(data.hostRoom) : null;
+        const existing = attachHost();
         if (existing) return { roomCode: existing.roomCode, snapshot: existing };
         const snapshot = store.createRoom();
-        data.hostRoom = snapshot.roomCode;
-        void socket.join(channel(snapshot.roomCode));
+        active = { code: snapshot.roomCode, game: new Game(options.quiz) };
+        attachHost();
         return { roomCode: snapshot.roomCode, snapshot };
+      });
+    });
+
+    socket.on("room:current", (payload, ack) => {
+      respond(ack, () => {
+        requireHost(data);
+        must(parseCreateRoom(payload));
+        return { snapshot: attachHost() };
+      });
+    });
+
+    socket.on("lobby:lock", (payload, ack) => {
+      respond(ack, () => {
+        const { code, game } = hostGame(data);
+        if (game.currentPhase !== "lobby") throw new GameError("The game has already started.");
+        const locked = (payload as { locked?: unknown } | null)?.locked;
+        if (typeof locked !== "boolean") throw new GameError("Set the room lock to on or off.");
+        store.setLocked(code, locked);
+        publishGame();
+        return {};
+      });
+    });
+
+    socket.on("lobby:kick", (payload, ack) => {
+      respond(ack, () => {
+        const { code, game } = hostGame(data);
+        if (game.currentPhase !== "lobby") throw new GameError("Players can only be removed from the lobby.");
+        const playerId = (payload as { playerId?: unknown } | null)?.playerId;
+        if (typeof playerId !== "string" || playerId.length > 64) throw new GameError("Choose a player.");
+        const socketId = store.remove(code, playerId);
+        const removed = socketId ? io.sockets.sockets.get(socketId) : undefined;
+        if (removed) {
+          removed.emit("room:ended", "removed");
+          delete removed.data.playerId;
+          delete removed.data.roomCode;
+          void removed.leave(channel(code));
+        }
+        broadcast(code);
+        return {};
+      });
+    });
+
+    socket.on("game:control", (payload, ack) => {
+      respond(ack, () => {
+        const { code, game } = hostGame(data);
+        const action = (payload as { action?: HostAction } | null)?.action;
+        if (!action || !HOST_ACTIONS.includes(action)) throw new GameError("Choose a game action.");
+        const now = Date.now();
+        if (game.advanceClock(now)) publishGame();
+        game.control(action, now, store.getSnapshot(code)?.players ?? []);
+        if (action === "start") store.setLocked(code, true);
+        publishGame();
+        return {};
+      });
+    });
+
+    socket.on("game:answer", (payload, ack) => {
+      respond(ack, () => {
+        if (!active || !data.playerId || data.roomCode !== active.code) throw new GameError("Join the game first.");
+        const now = Date.now();
+        if (data.answerWindow === undefined || now - data.answerWindow >= 1000) {
+          data.answerWindow = now;
+          data.answerAttempts = 0;
+        }
+        data.answerAttempts = (data.answerAttempts ?? 0) + 1;
+        if (data.answerAttempts > 10) throw new GameError("Please wait before trying again.");
+        const { roundId, choice } = (payload ?? {}) as { roundId?: unknown; choice?: unknown };
+        if (typeof roundId !== "number" || typeof choice !== "number") throw new GameError("Choose an answer for this question.");
+        if (active.game.advanceClock(now)) publishGame();
+        const answer = active.game.answer(data.playerId, roundId, choice, now);
+        publishGame();
+        return answer;
+      });
+    });
+
+    socket.on("room:close", (payload, ack) => {
+      respond(ack, () => {
+        must(parseCreateRoom(payload));
+        const { code, game } = hostGame(data);
+        if (game.currentPhase !== "finished") throw new GameError("End the quiz before closing this room.");
+        const roomChannel = channel(code);
+        const members = io.sockets.adapter.rooms.get(roomChannel);
+        io.to(roomChannel).emit("room:ended", "closed");
+        for (const id of members ?? []) {
+          const member = io.sockets.sockets.get(id);
+          if (member) {
+            delete member.data.playerId;
+            delete member.data.roomCode;
+            delete member.data.hostRoom;
+          }
+        }
+        io.in(roomChannel).socketsLeave(roomChannel);
+        store.close(code);
+        active = null;
+        clearTimeout(timer);
+        return {};
       });
     });
 
     socket.on("player:join", (payload, ack) => {
       respond(ack, () => {
+        const now = Date.now();
+        if (data.joinWindow === undefined || now - data.joinWindow >= 10_000) {
+          data.joinWindow = now;
+          data.joinAttempts = 0;
+        }
+        data.joinAttempts = (data.joinAttempts ?? 0) + 1;
+        if (data.joinAttempts > 10) throw new GameError("Please wait before trying to join again.");
         const { roomCode, nickname } = must(parseJoin(payload));
         if (data.playerId) throw new ProtocolError("ALREADY_JOINED", "This connection already joined a room.");
         const joined = store.join(roomCode, nickname, socket.id);
@@ -121,6 +274,7 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
         data.playerId = joined.playerId;
         void socket.join(channel(roomCode));
         broadcast(roomCode);
+        publishGame();
         return { roomCode, playerId: joined.playerId, token: joined.token, snapshot: joined.snapshot };
       });
     });
@@ -132,6 +286,7 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
         if (resumed.previousSocketId && resumed.previousSocketId !== socket.id) {
           const old = io.sockets.sockets.get(resumed.previousSocketId);
           if (old) {
+            old.emit("room:ended", "moved");
             void old.leave(channel(roomCode));
             (old.data as SocketData).playerId = undefined;
             (old.data as SocketData).roomCode = undefined;
@@ -141,6 +296,7 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
         data.playerId = resumed.playerId;
         void socket.join(channel(roomCode));
         broadcast(roomCode);
+        publishGame();
         return { roomCode, playerId: resumed.playerId, snapshot: resumed.snapshot };
       });
     });

@@ -1,62 +1,57 @@
 # QuizLAN
 
-Offline quiz that runs from a MacBook and is played on phones over the same Wi-Fi. So far this covers launching the app, reaching the host and player pages over the LAN, and the room/player-identity transport (see "Rooms and player identity" below).
+Host an offline quiz from your MacBook. Put the host screen on a TV or projector and let players join and answer from iPhone or Android browsers on the same Wi-Fi.
 
-## Install (once, needs internet)
+## Start a game
 
-Requires Node.js LTS (22 recommended, 20.19+ works) on the MacBook.
-
-```sh
-npm install
-```
-
-After this, nothing needs the internet.
-
-## Launch
+Use Node.js 22. Install dependencies once while you have internet access, then start the server.
 
 ```sh
+npm ci
 npm start
 ```
 
-This builds the app and starts one local server that serves both pages:
+1. Open `http://localhost:3000/` on the MacBook. Share or mirror that window to the TV. Use **Fullscreen** if it helps.
+2. Select **Open lobby**. Players scan the QR code, or open the displayed URL and type the six-digit room code. Each player chooses a nickname of up to 16 characters.
+3. Check the roster and start the quiz. Players read the question on the TV and tap the matching letter and shape on their phones.
+4. Let the timer run to reveal, then select **Show standings** and **Next**. Use **Pause**, **Resume**, or **Skip question** when needed.
+5. At the end, the podium and full standings stay on screen until you select **Close game**.
 
-- Host page: `http://localhost:3000/` (open on the MacBook). It shows the full player URL.
-- Player page: `http://<macbook-ip>:3000/play` (open on phones).
-
-Options:
+The host view opens from the MacBook's loopback address. If a phone cannot reach the host, check that both devices are on the same regular Wi-Fi and that the macOS firewall allows incoming connections for Node. The terminal lists candidate LAN addresses when more than one is detected.
 
 ```sh
-PORT=3001 npm start                          # different port (default 3000)
-QUIZLAN_HOST_IP=192.168.1.20 npm start       # override the address shown, for machines with several interfaces
+PORT=3001 npm start
+QUIZLAN_HOST_IP=192.168.1.20 npm start
 ```
 
-The address is auto-picked from private IPv4 ranges (192.168.x.x, 10.x.x.x, 172.16-31.x.x), preferring `en0` (MacBook Wi-Fi). Virtual interfaces (VPN, Docker, bridges) are skipped. If several are found, the host page and terminal list them.
+## Use your own questions
 
-macOS may ask whether to allow Node to accept incoming connections. Choose Allow, because phones cannot connect otherwise. This project does not change firewall or router settings.
+Copy [quizzes/sample.json](quizzes/sample.json), edit the copy, and pass its path to QuizLAN before starting.
 
-## Try it with two phones
+```sh
+QUIZLAN_QUIZ=quizzes/my-quiz.json npm start
+```
 
-Run this with the apartment Wi-Fi still connected, the internet (WAN) disconnected, and cellular data off on both phones.
+Each question needs text, an answer, and a type. Use `multiple_choice` with two to four options, or `true_false` with the default True and False options. `answer` is the zero-based index of the correct option. An optional `timeLimit` and `points` on each question override the quiz defaults. QuizLAN validates the file at startup and reports the question or field if it cannot load it.
 
-1. While the MacBook still has internet, run `npm install` once.
-2. Disconnect the router's internet (WAN) but keep the MacBook and both phones connected to the same Wi-Fi. If a phone warns that the network has no internet, stay connected.
-3. Turn cellular data off on both phones.
-4. Run `npm start` on the MacBook and open `http://localhost:3000/`.
-5. Type the player URL shown on the host page into each phone's browser.
-6. Each phone should show "QuizLAN Player" and "Connected to the host at ...".
+The quiz can set `basePoints`, `timeLimit`, `speedBonus`, `streakBonus`, and `streakCap` under `scoring`. Correct answers earn base points, a speed bonus proportional to time remaining, and a capped bonus for the prior streak. A wrong or missed answer breaks a streak. A host skip leaves the scores and streaks as they were.
 
-Other commands: `npm run build`, `npm run serve` (serve an existing build), `npm run typecheck`, `npm run smoke` (after a build), `npm test` (build, then the room identity test).
+## Apartment rehearsal
 
-## Rooms and player identity
+1. With internet access, run `npm ci` once. On the MacBook, start the sample quiz and open the lobby on the TV.
+2. Keep the MacBook and both phones on the same Wi-Fi. Disconnect the router's internet uplink and turn off cellular data on the phones. Keep Wi-Fi connected if the phones report that the network has no internet.
+3. On an iPhone in Safari, scan the QR code. On an Android phone in Chrome, type the address and six-digit code. Confirm both names appear on the TV. Swap join methods if time allows.
+4. Play a question. After answering, refresh one phone and briefly lock the other. Confirm each returns to the same player and keeps its score and accepted answer. Refresh the host tab and confirm it reopens the current game.
+5. Run all ten questions with eight players. Confirm the choices are readable from every seat, the phone controls fit in portrait, and the podium and standings stay up until the host closes the game.
 
-The same server also speaks Socket.IO (same port, same origin) for rooms and player identity. Room state lives in memory only, so restarting the server clears all rooms.
+A full server restart ends the in-memory session. To recover the same player, reopen the same player URL in the same browser. An IP or port change creates a different browser origin.
 
-- Host authorization: on start the server creates a random host key (or uses `QUIZLAN_HOST_KEY`, 16+ characters). `GET /api/host-key` returns it only to requests from the MacBook itself (loopback). A host connection sends `host:authorize` with that key before it may send `room:create`. The join code never grants host rights.
-- Join: a player sends `player:join` with the six-digit room code (always a string, so leading zeroes are kept) and a nickname of 1-16 characters. The server replies with a player ID and an opaque session token. The player page keeps the token in `localStorage` (same origin) under `quizlan.session.v1`.
-- Resume: after a refresh the player page sends `player:reconnect` with the room code and token. A valid token keeps the same player ID and roster entry. A nickname alone never reclaims a player; a taken nickname is rejected. A connection holds one player identity: it may resume its own identity again, but joining or resuming a different one is rejected.
-- Snapshots: `room:snapshot` carries only the room code, phase, revision and roster (id, nickname, connected). Tokens and the host key are never included.
-- Contract and validators: `shared/protocol.ts`.
+## Development checks
 
-The player page has a small join/resume form for exercising this in a browser. It is not the final lobby UI.
+```sh
+npm run typecheck
+npm test
+npm run smoke
+```
 
-`npm test` starts the real server and drives it with independent Socket.IO clients on the same machine (`scripts/room-identity.test.ts`). It is a simulated test, not a physical phone run. `npm run test:room` runs it against an existing build.
+The test suite drives the real server through ten questions with eight simulated clients. It exercises room locking, player removal, pause/resume, deadline enforcement, duplicate answers, phone reconnect, host refresh, and final standings. The apartment rehearsal checks the physical phones and Wi-Fi separately.

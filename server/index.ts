@@ -4,6 +4,7 @@ import { networkInterfaces } from "node:os";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { attachRealtime, isLocalHostRequest, resolveHostKey } from "./realtime";
+import { loadQuiz } from "./quiz";
 
 const DIST = resolve(fileURLToPath(new URL("../dist", import.meta.url)));
 
@@ -198,7 +199,13 @@ const server = createServer((req, res) => {
   });
 });
 
-attachRealtime(server, { hostKey });
+try {
+  const quiz = await loadQuiz(process.env.QUIZLAN_QUIZ || new URL("../quizzes/sample.json", import.meta.url));
+  attachRealtime(server, { hostKey, quiz });
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
 
 server.on("clientError", (_err, socket) => {
   if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");

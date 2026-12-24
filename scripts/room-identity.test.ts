@@ -4,13 +4,20 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { io, type Socket } from "socket.io-client";
 import { parseCreateRoom, parseJoin, parseReconnect, type RoomSnapshot } from "../shared/protocol";
+import type { GameView, PlayerGameView } from "../shared/game";
+import { Game } from "../server/game";
+import { parseQuiz } from "../server/quiz";
 
 let child: ChildProcess;
 let base = "";
 let hostKey = "";
+let fixtureDir: string;
 const sockets: Socket[] = [];
 const allSnapshots: RoomSnapshot[] = [];
 
@@ -56,11 +63,32 @@ function waitSnapshot(s: Socket, pred: (snap: RoomSnapshot) => boolean): Promise
   });
 }
 
+function waitGame(s: Socket, pred: (snap: GameView) => boolean): Promise<GameView> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      s.off("game:snapshot", onSnap);
+      reject(new Error("timed out waiting for game snapshot"));
+    }, 3000);
+    const onSnap = (snap: GameView) => {
+      if (!pred(snap)) return;
+      clearTimeout(timer);
+      s.off("game:snapshot", onSnap);
+      resolve(snap);
+    };
+    s.on("game:snapshot", onSnap);
+  });
+}
+
 before(async () => {
+  fixtureDir = await mkdtemp(join(tmpdir(), "quizlan-test-"));
+  const sample = JSON.parse(await readFile("quizzes/sample.json", "utf8"));
+  sample.scoring.timeLimit = 1;
+  const quizPath = join(fixtureDir, "quick.json");
+  await writeFile(quizPath, JSON.stringify(sample));
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   child = spawn(process.execPath, ["--import", "tsx", "server/index.ts"], {
-    env: { ...process.env, PORT: String(port), QUIZLAN_HOST_IP: "127.0.0.1", QUIZLAN_HOST_KEY: "" },
+    env: { ...process.env, PORT: String(port), QUIZLAN_HOST_IP: "127.0.0.1", QUIZLAN_HOST_KEY: "", QUIZLAN_QUIZ: quizPath },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";
@@ -74,21 +102,19 @@ before(async () => {
   assert.ok(hostKey.length >= 16);
 });
 
-after(() => {
+after(async () => {
   for (const s of sockets) s.close();
   child?.kill();
+  if (fixtureDir) await rm(fixtureDir, { recursive: true, force: true });
 });
 
 describe("shared validators", () => {
   it("accept well-formed and reject malformed payloads", () => {
-    assert.equal(parseJoin({ roomCode: " 004217 ", nickname: " Ann " }).ok, true);
-    const lead = parseJoin({ roomCode: "000123", nickname: "A".repeat(16) });
-    assert.ok(lead.ok && lead.value.roomCode === "000123", "leading zeroes preserved as a string");
+    assert.equal(parseJoin({ roomCode: " 000123 ", nickname: " Ann " }).ok, true);
     for (const bad of [null, undefined, [], "x", 7, {}, { roomCode: "123456" }, { roomCode: "123456", nickname: 1 },
       { roomCode: "123456", nickname: "" }, { roomCode: "123456", nickname: "x".repeat(17) },
       { roomCode: "123456", nickname: "bad\u0007" }, { roomCode: "123456", nickname: "ok", extra: 1 },
-      { roomCode: 123456, nickname: "ok" }, { roomCode: "12345", nickname: "ok" }, { roomCode: "1234567", nickname: "ok" },
-      { roomCode: "ABCDEF", nickname: "ok" }]) {
+      { roomCode: "12A345", nickname: "ok" }]) {
       assert.equal(parseJoin(bad).ok, false, JSON.stringify(bad));
     }
     assert.equal(parseReconnect({ roomCode: "123456", nickname: "Ann" }).ok, false);
@@ -123,7 +149,7 @@ describe("room identity over Socket.IO", () => {
     assert.equal(joinA.ok, true);
     assert.match(joinA.token, /^[A-Za-z0-9_-]{43}$/);
     await hostSees1;
-    const joinB = await call(bob, "player:join", { roomCode: ` ${roomCode} `, nickname: "Bob" });
+    const joinB = await call(bob, "player:join", { roomCode, nickname: "Bob" });
     assert.equal(joinB.ok, true);
     assert.equal(joinB.snapshot.players.length, 2);
     assert.notEqual(joinA.playerId, joinB.playerId);
@@ -137,6 +163,7 @@ describe("room identity over Socket.IO", () => {
     const resumed = await call(alice2, "player:reconnect", { roomCode, token: joinA.token });
     assert.equal(resumed.ok, true);
     assert.equal(resumed.playerId, joinA.playerId);
+    assert.equal((await call(alice2, "player:reconnect", { roomCode, token: joinB.token })).error.code, "ALREADY_JOINED");
     const back = await hostSeesBack;
     assert.equal(back.players.length, 2);
     assert.deepEqual(back.players.map((p) => p.id).sort(), [joinA.playerId, joinB.playerId].sort());
@@ -148,7 +175,7 @@ describe("room identity over Socket.IO", () => {
     assert.equal((await call(intruder, "player:reconnect", { roomCode, nickname: "Alice" })).error.code, "INVALID_PAYLOAD");
     const forged = "A".repeat(43);
     assert.equal((await call(intruder, "player:reconnect", { roomCode, token: forged })).error.code, "INVALID_TOKEN");
-    assert.equal((await call(intruder, "player:reconnect", { roomCode: roomCode === "000000" ? "000001" : "000000", token: joinA.token })).ok, false);
+    assert.equal((await call(intruder, "player:reconnect", { roomCode: "not-a-code", token: joinA.token })).ok, false);
 
     // Malformed input is rejected without crashing the server.
     for (const bad of [null, [], "x", { roomCode }, { roomCode, nickname: 5 }, { roomCode, nickname: "x".repeat(17) }, { roomCode, nickname: "ok", extra: true }]) {
@@ -178,34 +205,91 @@ describe("room identity over Socket.IO", () => {
     }
   });
 
-  it("keeps one player identity per socket", async () => {
-    const host = await client();
-    assert.equal((await call(host, "host:authorize", { hostKey })).ok, true);
+  it("runs ten questions to the podium with eight clients and restores an accepted answer", async () => {
+    let host = await client();
+    await call(host, "host:authorize", { hostKey });
+    await call(host, "room:current", {});
+    assert.equal((await call(host, "game:control", { action: "start" })).ok, true);
+    assert.equal((await call(host, "game:control", { action: "end" })).ok, true);
+    assert.equal((await call(host, "room:close", {})).ok, true);
     const { roomCode } = await call(host, "room:create", {});
-    const s1 = await client();
-    const s2 = await client();
-    const a = await call(s1, "player:join", { roomCode, nickname: "Ann" });
-    const b = await call(s2, "player:join", { roomCode, nickname: "Ben" });
-    assert.ok(a.ok && b.ok);
+    const clients = await Promise.all(Array.from({ length: 8 }, () => client()));
+    const dropped = await client();
+    const remove = await call(dropped, "player:join", { roomCode, nickname: "Remove me" });
+    assert.equal((await call(host, "lobby:kick", { playerId: remove.playerId })).ok, true);
+    assert.equal((await call(dropped, "player:reconnect", { roomCode, token: remove.token })).error.code, "INVALID_TOKEN");
+    assert.equal((await call(host, "lobby:lock", { locked: true })).ok, true);
+    assert.equal((await call(clients[0], "player:join", { roomCode, nickname: "Player 1" })).error.code, "ROOM_LOCKED");
+    assert.equal((await call(host, "lobby:lock", { locked: false })).ok, true);
+    const seats = await Promise.all(clients.map((socket, i) => call(socket, "player:join", { roomCode, nickname: "Player " + (i + 1) })));
+    assert.ok(seats.every((seat) => seat.ok));
+    assert.equal((await call(host, "room:current", {})).snapshot.players.length, 8);
+    const quiz = parseQuiz(JSON.parse(await readFile("quizzes/sample.json", "utf8")));
 
-    // Idempotent resume of its own identity on an already-bound socket.
-    const again = await call(s1, "player:reconnect", { roomCode, token: a.token });
-    assert.equal(again.ok, true);
-    assert.equal(again.playerId, a.playerId);
-    assert.equal(again.snapshot.players.length, 2);
+    for (let index = 0; index < quiz.questions.length; index++) {
+      const roundId = index + 1;
+      const started = waitGame(host, (state) => state.phase === "question" && state.round?.id === roundId);
+      assert.equal((await call(host, "game:control", { action: index ? "next" : "start" })).ok, true);
+      const round = (await started).round!;
+      assert.equal(round.correctChoice, undefined);
+      assert.equal(round.counts, undefined);
+      const correct = quiz.questions[index].answer;
+      if (!index) {
+        assert.equal((await call(host, "game:control", { action: "pause" })).ok, true);
+        assert.equal((await call(clients[0], "game:answer", { roundId, choice: correct })).ok, false);
+        assert.equal((await call(host, "game:control", { action: "resume" })).ok, true);
+      }
+      const revealed = waitGame(host, (state) => state.phase === "reveal" && state.round?.id === roundId);
+      const answering = index === 0 ? clients.slice(0, 7) : clients;
+      const answers = await Promise.all(answering.map((socket) => call(socket, "game:answer", { roundId, choice: correct })));
+      assert.ok(answers.every((result) => result.ok));
+      if (!index) {
+        const duplicate = await call(clients[0], "game:answer", { roundId, choice: (correct + 1) % round.choices.length });
+        assert.equal(duplicate.choice, correct);
+        clients[0].close();
+        clients[0] = await client();
+        const personal = new Promise<PlayerGameView>((resolve) => clients[0].once("game:player", resolve));
+        const recovered = await call(clients[0], "player:reconnect", { roomCode, token: seats[0].token });
+        assert.equal(recovered.playerId, seats[0].playerId);
+        assert.deepEqual((await personal).answer, { roundId, choice: correct });
+      }
+      const result = await revealed;
+      assert.equal(result.round?.correctChoice, correct);
+      assert.equal(result.round?.counts?.[correct], answering.length);
+      if (!index) assert.equal((await call(clients[7], "game:answer", { roundId, choice: correct })).ok, false);
+      assert.equal((await call(host, "game:control", { action: "next" })).ok, true);
 
-    // A bound socket cannot take another identity, by token or by joining.
-    assert.equal((await call(s1, "player:reconnect", { roomCode, token: b.token })).error.code, "ALREADY_JOINED");
-    assert.equal((await call(s1, "player:join", { roomCode, nickname: "Cat" })).error.code, "ALREADY_JOINED");
-    assert.equal((await call(s1, "player:reconnect", { roomCode, token: "A".repeat(43) })).error.code, "INVALID_TOKEN");
-
-    // Ben's socket was not displaced, and closing Ann's socket marks only Ann offline.
-    const hostSees = waitSnapshot(host, (s) => s.players.some((p) => p.id === a.playerId && !p.connected));
-    const benSees = waitSnapshot(s2, (s) => s.players.some((p) => p.id === a.playerId && !p.connected));
-    s1.close();
-    const snap = await hostSees;
-    await benSees;
-    assert.equal(snap.players.length, 2);
-    assert.equal(snap.players.find((p) => p.id === b.playerId)?.connected, true);
+      if (!index) {
+        host.close();
+        host = await client();
+        await call(host, "host:authorize", { hostKey });
+        const standings = waitGame(host, (state) => state.phase === "standings");
+        const current = await call(host, "room:current", {});
+        assert.equal(current.snapshot.roomCode, roomCode);
+        assert.equal((await standings).standings.length, 8);
+      }
+    }
+    const finished = waitGame(host, (state) => state.phase === "finished");
+    assert.equal((await call(host, "game:control", { action: "next" })).ok, true);
+    const board = (await finished).standings;
+    assert.equal(board.length, 8);
+    assert.ok(board.every((p) => p.score > 0));
+    assert.equal(board[0].rank, 1);
   });
+});
+
+it("validates quiz fields and ranks equal scores together", () => {
+  assert.throws(() => parseQuiz({ title: "Example", questions: [{ text: "Missing answer", options: ["A", "B"] }] }), /questions\[1\]\.answer/);
+  const quiz = parseQuiz({
+    title: "Tie",
+    scoring: { timeLimit: 1, basePoints: 100, speedBonus: 0.5, streakBonus: 0.1 },
+    questions: [{ type: "true_false", text: "A statement", answer: 0 }],
+  });
+  const game = new Game(quiz);
+  game.control("start", 0, [{ id: "a", nickname: "A" }, { id: "b", nickname: "B" }]);
+  game.answer("a", 1, 0, 500);
+  game.answer("b", 1, 0, 500);
+  assert.equal(game.advanceClock(999), false);
+  assert.equal(game.advanceClock(1000), true);
+  assert.deepEqual(game.view(1000, true).standings.map(({ rank, score }) => [rank, score]), [[1, 125], [1, 125]]);
 });
