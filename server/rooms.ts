@@ -25,6 +25,7 @@ interface PlayerRecord {
 
 interface RoomRecord {
   code: string;
+  locked: boolean;
   revision: number;
   players: Map<string, PlayerRecord>;
 }
@@ -54,7 +55,7 @@ export class RoomStore {
       }
     }
     if (!code) throw new ProtocolError("SERVER_FULL", "Could not allocate a room code.");
-    const room: RoomRecord = { code, revision: 1, players: new Map() };
+    const room: RoomRecord = { code, locked: false, revision: 1, players: new Map() };
     this.rooms.set(code, room);
     return toSnapshot(room);
   }
@@ -64,8 +65,30 @@ export class RoomStore {
     return room ? toSnapshot(room) : null;
   }
 
+  isLocked(code: string): boolean {
+    return this.requireRoom(code).locked;
+  }
+
+  setLocked(code: string, locked: boolean): void {
+    this.requireRoom(code).locked = locked;
+  }
+
+  remove(code: string, playerId: string): string | null {
+    const room = this.requireRoom(code);
+    const player = room.players.get(playerId);
+    if (!player) throw new ProtocolError("INVALID_PAYLOAD", "Player not found.");
+    room.players.delete(playerId);
+    room.revision++;
+    return player.socketId;
+  }
+
+  close(code: string): void {
+    this.rooms.delete(code);
+  }
+
   join(code: string, nickname: string, socketId: string): { playerId: string; token: string; snapshot: RoomSnapshot } {
     const room = this.requireRoom(code);
+    if (room.locked) throw new ProtocolError("ROOM_LOCKED", "This room is locked for new players.");
     if (room.players.size >= MAX_PLAYERS_PER_ROOM) throw new ProtocolError("ROOM_FULL", "This room is full.");
     const nicknameKey = nickname.toLocaleLowerCase("en-US");
     for (const p of room.players.values()) {
@@ -85,7 +108,6 @@ export class RoomStore {
     return { playerId: player.id, token, snapshot: toSnapshot(room) };
   }
 
-  // boundPlayerId is the identity this socket already holds (if any). A socket keeps one identity only.
   resume(code: string, token: string, socketId: string, boundPlayerId?: string): { playerId: string; previousSocketId: string | null; snapshot: RoomSnapshot } {
     const room = this.requireRoom(code);
     const wanted = hashToken(token);
@@ -94,9 +116,7 @@ export class RoomStore {
       if (timingSafeEqual(p.tokenHash, wanted)) found = p;
     }
     if (!found) throw new ProtocolError("INVALID_TOKEN", "Session token is not valid for this room.");
-    if (boundPlayerId !== undefined && found.id !== boundPlayerId) {
-      throw new ProtocolError("ALREADY_JOINED", "This connection is already bound to a different player.");
-    }
+    if (boundPlayerId && boundPlayerId !== found.id) throw new ProtocolError("ALREADY_JOINED", "This connection already joined a room.");
     const previousSocketId = found.socketId;
     if (!found.connected) room.revision++;
     found.connected = true;

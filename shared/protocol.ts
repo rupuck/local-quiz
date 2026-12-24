@@ -1,7 +1,6 @@
 // Shared QuizLAN room/identity contract. Used by the server, the player page and tests.
-// Everything here is public data: tokens and host keys never appear in these snapshot types.
+import type { AnswerReceipt, GameView, PlayerGameView } from "./game";
 
-// Room codes are six decimal digits. They are always handled as strings so leading zeroes survive.
 export const ROOM_CODE_ALPHABET = "0123456789";
 export const ROOM_CODE_LENGTH = 6;
 export const NICKNAME_MAX_LENGTH = 16;
@@ -21,6 +20,8 @@ export type ErrorCode =
   | "ALREADY_JOINED"
   | "ROOM_FULL"
   | "SERVER_FULL"
+  | "ROOM_LOCKED"
+  | "INVALID_ACTION"
   | "INTERNAL";
 
 export interface RosterEntry {
@@ -62,12 +63,21 @@ export type ReconnectResult = Ack<{ roomCode: string; playerId: string; snapshot
 export interface ClientToServerEvents {
   "host:authorize": (payload: unknown, ack: (result: AuthorizeResult) => void) => void;
   "room:create": (payload: unknown, ack: (result: CreateRoomResult) => void) => void;
+  "room:current": (payload: unknown, ack: (result: Ack<{ snapshot: RoomSnapshot | null }>) => void) => void;
+  "room:close": (payload: unknown, ack: (result: Ack) => void) => void;
+  "lobby:lock": (payload: unknown, ack: (result: Ack) => void) => void;
+  "lobby:kick": (payload: unknown, ack: (result: Ack) => void) => void;
   "player:join": (payload: unknown, ack: (result: JoinResult) => void) => void;
   "player:reconnect": (payload: unknown, ack: (result: ReconnectResult) => void) => void;
+  "game:control": (payload: unknown, ack: (result: Ack) => void) => void;
+  "game:answer": (payload: unknown, ack: (result: Ack<AnswerReceipt>) => void) => void;
 }
 
 export interface ServerToClientEvents {
   "room:snapshot": (snapshot: RoomSnapshot) => void;
+  "room:ended": (reason: "removed" | "closed" | "moved") => void;
+  "game:snapshot": (game: GameView) => void;
+  "game:player": (state: PlayerGameView) => void;
 }
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -97,6 +107,7 @@ function nicknameOf(v: unknown): ParseResult<string> {
   const length = Array.from(nick).length;
   if (length < 1 || length > NICKNAME_MAX_LENGTH) return bad(`nickname must be 1-${NICKNAME_MAX_LENGTH} characters.`);
   if (CONTROL_CHARS.test(nick)) return bad("nickname contains control characters.");
+  if (/\b(fuck|shit|bitch|cunt|asshole)\b/i.test(nick)) return bad("Choose a different nickname.");
   return { ok: true, value: nick };
 }
 

@@ -10,6 +10,8 @@ import {
   type RoomSnapshot,
   type ServerToClientEvents,
 } from "../../shared/protocol";
+import { CHOICE_MARKS, type GameView, type PlayerGameView } from "../../shared/game";
+import { Avatar, ChoiceMark, Clock } from "../game-ui";
 
 type PlayerSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -43,9 +45,16 @@ function clearSession(): void {
 export function Player() {
   const socketRef = useRef<PlayerSocket | null>(null);
   const [status, setStatus] = useState("Connecting...");
+  const [connected, setConnected] = useState(false);
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
+  const [game, setGame] = useState<GameView | null>(null);
+  const [own, setOwn] = useState<PlayerGameView | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
-  const [roomCode, setRoomCode] = useState("");
+  const [pending, setPending] = useState(false);
+  const [roomCode, setRoomCode] = useState(() => {
+    const room = new URLSearchParams(window.location.search).get("room");
+    return room && /^\d{6}$/.test(room) ? room : "";
+  });
   const [nickname, setNickname] = useState("");
 
   const resume = useCallback((socket: PlayerSocket) => {
@@ -56,12 +65,14 @@ export function Player() {
       if (res.ok) {
         setPlayerId(res.playerId);
         setSnapshot(res.snapshot);
-        setStatus("Resumed your seat.");
+        setStatus("");
       } else {
         if (res.error.code === "INVALID_TOKEN" || res.error.code === "ROOM_NOT_FOUND") clearSession();
         setPlayerId(null);
         setSnapshot(null);
-        setStatus(`Could not resume: ${res.error.message}`);
+        setGame(null);
+        setOwn(null);
+        setStatus(res.error.code === "ROOM_NOT_FOUND" ? "Session ended. Enter the new room code to join." : `Could not resume: ${res.error.message}`);
       }
     });
   }, []);
@@ -70,11 +81,28 @@ export function Player() {
     const socket: PlayerSocket = io();
     socketRef.current = socket;
     socket.on("connect", () => {
-      setStatus("Connected.");
+      setConnected(true);
+      setPending(false);
+      setStatus("");
       resume(socket);
     });
-    socket.on("disconnect", () => setStatus("Disconnected. Retrying..."));
+    socket.on("disconnect", () => {
+      setConnected(false);
+      setPending(false);
+      setStatus("Reconnecting…");
+    });
     socket.on("room:snapshot", (snap) => setSnapshot(snap));
+    socket.on("game:snapshot", setGame);
+    socket.on("game:player", setOwn);
+    socket.on("room:ended", (reason) => {
+      if (reason !== "moved") clearSession();
+      setPlayerId(null);
+      setSnapshot(null);
+      setGame(null);
+      setOwn(null);
+      setPending(false);
+      setStatus(reason === "removed" ? "The host removed you from the lobby." : reason === "moved" ? "Your seat moved to another tab." : "Session ended.");
+    });
     return () => {
       socket.close();
     };
@@ -83,60 +111,92 @@ export function Player() {
   const join = (e: FormEvent) => {
     e.preventDefault();
     const socket = socketRef.current;
-    if (!socket) return;
-    socket.emit("player:join", { roomCode, nickname }, (res) => {
+    if (!socket?.connected || pending) return;
+    setPending(true);
+    socket.timeout(5000).emit("player:join", { roomCode, nickname }, (error, res) => {
+      setPending(false);
+      if (error) { setStatus("No reply. Try again."); return; }
       if (res.ok) {
         saveSession({ roomCode: res.roomCode, token: res.token });
         setPlayerId(res.playerId);
         setSnapshot(res.snapshot);
-        setStatus("Joined.");
+        setStatus("");
       } else {
         setStatus(res.error.message);
       }
     });
   };
 
-  const leave = () => {
-    clearSession();
-    window.location.reload();
+  const round = game?.round;
+  const selected = round && own?.answer?.roundId === round.id ? own.answer.choice : null;
+  const answer = (choice: number) => {
+    const socket = socketRef.current;
+    if (!socket?.connected || !round || game?.phase !== "question" || selected !== null || pending) return;
+    setPending(true);
+    socket.timeout(5000).emit("game:answer", { roundId: round.id, choice }, (error, res) => {
+      setPending(false);
+      if (error) { setStatus("No reply. Your answer may have been saved."); return; }
+      if (res.ok) {
+        setStatus("");
+        setOwn((value) => ({ answer: { roundId: res.roundId, choice: res.choice }, result: value?.result ?? null, standing: value?.standing ?? null }));
+      } else setStatus(res.error.message);
+    });
   };
 
   return (
-    <main>
-      <h1>QuizLAN Player</h1>
-      <p data-testid="player-ok">Connected to the host at {window.location.host}.</p>
-      <p data-testid="player-status">{status}</p>
+    <main className="player-shell">
+      <header className="masthead">
+        <h1>Quiz<span>LAN</span><span className="sr-only"> Player</span></h1>
+        {snapshot && <span className="room-pill">Room {snapshot.roomCode}</span>}
+      </header>
+      <p className="sr-only" data-testid="player-ok">QuizLAN Player</p>
+      {status && <p className="notice" data-testid="player-status" role="status">{status}</p>}
       {snapshot && playerId ? (
-        <section>
-          <p>
-            Room <strong data-testid="room-code">{snapshot.roomCode}</strong>. Your player ID: <code data-testid="player-id">{playerId}</code>
-          </p>
-          <ul data-testid="roster">
-            {snapshot.players.map((p) => (
-              <li key={p.id}>
-                {p.nickname}
-                {p.id === playerId ? " (you)" : ""}
-                {p.connected ? "" : " - offline"}
-              </li>
-            ))}
-          </ul>
-          <button type="button" onClick={leave}>
-            Forget this session
-          </button>
-        </section>
+        <div className="player-content" data-testid="player-id" data-player-id={playerId}>
+          {(!game || game.phase === "lobby") && (
+            <section className="player-panel">
+              <h2>You’re in</h2>
+              <p className="muted">Look at the shared screen. The host will start the quiz.</p>
+              <ul className="roster" data-testid="roster">
+                {snapshot.players.map((p) => (
+                  <li key={p.id}><Avatar name={p.nickname} /><strong className="nickname">{p.nickname}{p.id === playerId ? " (you)" : ""}</strong>{!p.connected && <span className="muted">Offline</span>}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {game && round && (game.phase === "question" || game.phase === "paused") && (
+            <section className="player-round">
+              <div className="round-meta"><span>Question {round.id} of {game.total}</span><Clock game={game} /></div>
+              <p className="muted">{selected !== null ? "Answer locked in" : "Match your answer to the shared screen"}</p>
+              <div className="choices" aria-label="Answer choices">
+                {round.choices.map((_, index) => (
+                  <button key={index} type="button" aria-label={"Answer " + CHOICE_MARKS[index].letter} aria-pressed={selected === index}
+                    className={"choice " + CHOICE_MARKS[index].color + (selected === index ? " selected" : "")}
+                    disabled={!connected || pending || selected !== null || game.phase !== "question"} onClick={() => answer(index)}>
+                    <ChoiceMark index={index} />{selected === index && <span aria-hidden="true">✓</span>}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          {game && (game.phase === "reveal" || game.phase === "standings" || game.phase === "finished") && (
+            <section className="player-panel player-results">
+              <h2>{game.phase === "finished" ? "Final score" : game.skipped ? "Question skipped" : !own?.result || own.result.correct === null ? "No answer" : own.result.correct ? "Correct!" : "Incorrect"}</h2>
+              {game.phase !== "finished" && own?.result && <p>+{own.result.points.toLocaleString("en")} points</p>}
+              {own?.standing && <p className="player-total">{own.standing.score.toLocaleString("en")} pts <span>Rank #{own.standing.rank}</span></p>}
+            </section>
+          )}
+        </div>
       ) : (
-        <form onSubmit={join}>
-          <p>
-            <label>
-              Room code <input value={roomCode} onChange={(e) => setRoomCode(e.target.value.replace(/\D/g, ""))} maxLength={ROOM_CODE_LENGTH} inputMode="numeric" autoComplete="off" />
-            </label>
-          </p>
-          <p>
-            <label>
-              Nickname <input value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={NICKNAME_MAX_LENGTH * 2} autoComplete="off" />
-            </label>
-          </p>
-          <button type="submit">Join</button>
+        <form className="player-panel join-form" onSubmit={join}>
+          <h2>Join the quiz</h2>
+          <label>
+            Room code <input value={roomCode} onChange={(e) => setRoomCode(e.target.value.replace(/\D/g, ""))} maxLength={ROOM_CODE_LENGTH} inputMode="numeric" autoComplete="off" required />
+          </label>
+          <label>
+            Nickname <input value={nickname} onChange={(e) => setNickname(Array.from(e.target.value).slice(0, NICKNAME_MAX_LENGTH).join(""))} autoComplete="off" required />
+          </label>
+          <button type="submit" className="primary" disabled={!connected || pending || roomCode.length !== ROOM_CODE_LENGTH || !nickname.trim()}>Join</button>
         </form>
       )}
     </main>
