@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BuzzerCue } from "../../shared/game";
 import buzzSound from "./audio/buzzer-buzz.wav?url";
+import countdownSound from "./audio/buzzer-countdown.wav?url";
 import correctSound from "./audio/buzzer-correct.wav?url";
 import incorrectSound from "./audio/buzzer-incorrect.wav?url";
 
-const cues = ["buzz", "correct", "incorrect"] as const;
-const assets: Record<BuzzerCue, string> = { buzz: buzzSound, correct: correctSound, incorrect: incorrectSound };
+type HostCue = BuzzerCue | "countdown";
+const cues = ["buzz", "countdown", "correct", "incorrect"] as const;
+const assets: Record<HostCue, string> = { buzz: buzzSound, countdown: countdownSound, correct: correctSound, incorrect: incorrectSound };
 
 interface CueBank {
   context: AudioContext;
   volume: GainNode;
-  clips: Partial<Record<BuzzerCue, AudioBuffer>>;
+  clips: Partial<Record<HostCue, AudioBuffer>>;
   loading?: Promise<void>;
   current?: AudioBufferSourceNode;
 }
@@ -56,7 +58,7 @@ export function useBuzzerAudio() {
     }
   }
 
-  const play = useCallback((cue: BuzzerCue) => {
+  const play = useCallback((cue: HostCue) => {
     const bank = active.current;
     const clip = bank?.clips[cue];
     if (!bank || !clip || bank.context.state !== "running") return;

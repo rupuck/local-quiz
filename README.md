@@ -44,7 +44,7 @@ Choose **Buzzer Demo** in the host picker to try a regular question followed by 
 
 After the three-second countdown, the first valid tap received by QuizLAN wins the turn. The player speaks aloud and the host selects **Correct**, **Incorrect**, or **Pass**. A correct answer earns the full question value. A wrong answer deducts half that value and can take a player's score below zero. Passing leaves the score as it was. After an incorrect answer or a pass, players who haven't had a turn get a fresh chance to buzz. If nobody buzzes, select **Reveal answer** to move on.
 
-The host screen plays a cue for the winning buzz, a correct answer, and a wrong answer. If you reload during a game, select **Enable sound effects** to resume the cues.
+The host screen ticks on each number of the 3–2–1 countdown and plays a cue for the winning buzz, a correct answer, and a wrong answer. If you reload during a game, select **Enable sound effects** to resume the cues.
 
 The quiz can set `basePoints`, `timeLimit`, `speedBonus`, `streakBonus`, and `streakCap` under `scoring`. Correct answers earn base points, a speed bonus proportional to time remaining, and a capped bonus for the prior streak. A wrong or missed answer breaks a streak. A host skip leaves the scores and streaks as they were.
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { io, type Socket } from "socket.io-client";
 import { CHOICE_MARKS, type BuzzerAction, type GameView, type HostAction } from "../../shared/game";
@@ -31,6 +31,7 @@ export function Host() {
   const [judging, setJudging] = useState(false);
   const buzzerAudio = useBuzzerAudio();
   const playBuzzerCue = buzzerAudio.play;
+  const playCountdownTick = useCallback(() => playBuzzerCue("countdown"), [playBuzzerCue]);
 
   useEffect(() => {
     const socket: HostSocket = io();
@@ -245,7 +246,7 @@ export function Host() {
               {game.phase === "reveal"
                 ? <strong>Answer revealed</strong>
                 : round.mode === "buzzer"
-                  ? <><Clock game={game} /><span>{round.points.toLocaleString("en")} points</span></>
+                  ? <><Clock game={game} onCountdownTick={playCountdownTick} /><span>{round.points.toLocaleString("en")} points</span></>
                   : <><Clock game={game} /><span>{round.answered}/{round.participants} answered</span></>}
             </div>
             <div>
