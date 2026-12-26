@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { io, type Socket } from "socket.io-client";
-import { CHOICE_MARKS, type GameView, type HostAction } from "../../shared/game";
+import { CHOICE_MARKS, type BuzzerAction, type GameView, type HostAction } from "../../shared/game";
 import type { ClientToServerEvents, QuizList, RoomSnapshot, ServerToClientEvents } from "../../shared/protocol";
 import { Avatar, ChoiceMark, Clock, Standings } from "../game-ui";
 import { useLobbyMusic } from "./useLobbyMusic";
+import { useBuzzerAudio } from "./useBuzzerAudio";
 
 type HostSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -27,6 +28,9 @@ export function Host() {
   const [quizRefresh, setQuizRefresh] = useState(0);
   const [loadingQuizzes, setLoadingQuizzes] = useState(false);
   const [openingLobby, setOpeningLobby] = useState(false);
+  const [judging, setJudging] = useState(false);
+  const buzzerAudio = useBuzzerAudio();
+  const playBuzzerCue = buzzerAudio.play;
 
   useEffect(() => {
     const socket: HostSocket = io();
@@ -62,6 +66,7 @@ export function Host() {
     socket.on("disconnect", () => setReady(false));
     socket.on("room:snapshot", setRoom);
     socket.on("game:snapshot", setGame);
+    socket.on("game:buzzer-cue", playBuzzerCue);
     socket.on("room:ended", () => { setRoom(null); setGame(null); });
     const onFullscreen = () => setFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", onFullscreen);
@@ -70,7 +75,7 @@ export function Host() {
       socket.close();
       document.removeEventListener("fullscreenchange", onFullscreen);
     };
-  }, []);
+  }, [playBuzzerCue]);
 
   const roomOpen = Boolean(room);
   useEffect(() => {
@@ -107,19 +112,34 @@ export function Host() {
 
   function gameAction(action: HostAction) {
     setError("");
+    if (action === "start") buzzerAudio.enable();
     socket?.emit("game:control", { action }, (result) => { if (!result.ok) setError(result.error.message); });
   }
 
   const round = game?.round;
+  const buzzer = round?.mode === "buzzer" ? round.buzzer : null;
   const inLobby = Boolean(room && (!game || game.phase === "lobby"));
   const music = useLobbyMusic(inLobby);
   const chosenQuiz = quizList?.quizzes.find((quiz) => quiz.id === quizId);
+
+  function buzzerAction(action: BuzzerAction) {
+    if (!socket || !ready || judging || round?.mode !== "buzzer") return;
+    setJudging(true);
+    setError("");
+    const { id: roundId, windowId } = round;
+    socket.timeout(5000).emit("game:buzzer-control", { roundId, windowId, action }, (timeout, response) => {
+      setJudging(false);
+      if (timeout) setError("The server did not confirm the action. Check the current buzz window before trying again.");
+      else if (!response.ok) setError(response.error.message);
+    });
+  }
 
   function openLobby() {
     if (!socket || !ready || !chosenQuiz || loadingQuizzes || openingLobby) return;
     setError("");
     setOpeningLobby(true);
     music.onLobbyOpen();
+    buzzerAudio.enable();
     socket.timeout(5000).emit("room:create", { quizId: chosenQuiz.id }, (timeout, response) => {
       setOpeningLobby(false);
       if (timeout) {
@@ -143,6 +163,9 @@ export function Host() {
           {inLobby && <button className="quiet" type="button" onClick={music.toggle}>
             {music.enabled ? "Mute music" : "Play music"}
           </button>}
+          {room && !buzzerAudio.enabled && (
+            <button className="quiet" type="button" onClick={buzzerAudio.enable}>Enable sound effects</button>
+          )}
           <button className="quiet" type="button" onClick={() => {
             const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
             change?.catch(() => setError("Fullscreen is unavailable in this browser."));
@@ -221,13 +244,23 @@ export function Host() {
               <span>Question {round.id} of {game.total}</span>
               {game.phase === "reveal"
                 ? <strong>Answer revealed</strong>
-                : <><Clock game={game} /><span>{round.answered}/{round.participants} answered</span></>}
+                : round.mode === "buzzer"
+                  ? <><Clock game={game} /><span>{round.points.toLocaleString("en")} points</span></>
+                  : <><Clock game={game} /><span>{round.answered}/{round.participants} answered</span></>}
             </div>
             <div>
               {round.section && <p className="round-section">{round.section}</p>}
               <h2>{round.text}</h2>
             </div>
-            <div className="choices">
+            {buzzer && (
+              <div className="buzzer-panel" role="status">
+                {buzzer.state === "countdown" && <p>Get ready to buzz</p>}
+                {buzzer.state === "open" && <p>Buzzers open</p>}
+                {buzzer.state === "answering" && <p><strong>{buzzer.nickname}</strong> buzzed in</p>}
+                {buzzer.state === "revealed" && <p>Answer <strong>{buzzer.answer}</strong></p>}
+              </div>
+            )}
+            {round.mode !== "buzzer" && <div className="choices">
               {round.choices.map((choice, index) => (
                 <div key={choice} className={"choice " + CHOICE_MARKS[index].color + (round.correctChoice === index ? " correct" : "")}>
                   <ChoiceMark index={index} /><strong>{choice}</strong>
@@ -235,7 +268,7 @@ export function Host() {
                   {round.correctChoice === index && <span aria-label="Correct answer">✓</span>}
                 </div>
               ))}
-            </div>
+            </div>}
           </section>
         )}
         {game && (game.phase === "standings" || game.phase === "finished") && (
@@ -267,7 +300,14 @@ export function Host() {
           ) : (
             <>
               <button type="button" className="quiet" disabled={!ready} onClick={() => gameAction("end")}>End game</button>
-              {(game?.phase === "question" || game?.phase === "paused") && <>
+              {game?.phase === "question" && buzzer && (
+                buzzer.state === "answering" ? <>
+                  <button type="button" className="quiet" disabled={!ready || judging} onClick={() => buzzerAction("pass")}>Pass</button>
+                  <button type="button" className="quiet" disabled={!ready || judging} onClick={() => buzzerAction("incorrect")}>Incorrect</button>
+                  <button type="button" className="primary" disabled={!ready || judging} onClick={() => buzzerAction("correct")}>Correct</button>
+                </> : <button type="button" className="primary" disabled={!ready || judging} onClick={() => buzzerAction("reveal")}>Reveal answer</button>
+              )}
+              {!buzzer && (game?.phase === "question" || game?.phase === "paused") && <>
                 <button type="button" className="quiet" disabled={!ready} onClick={() => gameAction("skip")}>Skip question</button>
                 <button type="button" className="primary" disabled={!ready} onClick={() => gameAction(game.phase === "paused" ? "resume" : "pause")}>{game.phase === "paused" ? "Resume" : "Pause"}</button>
               </>}

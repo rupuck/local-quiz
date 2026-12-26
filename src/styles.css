@@ -52,6 +52,8 @@ h2 { font-size: clamp(1.6rem, 3.7vw, 3.5rem); line-height: 1.05; letter-spacing:
 .round-screen { display: grid; gap: clamp(.9rem, 3vw, 2rem); }
 .round-screen h2 { font-size: clamp(2rem, 5.6vw, 5rem); text-wrap: balance; }
 .round-section { margin-bottom: .4rem; color: var(--accent); font-size: clamp(1.05rem, 2vw, 1.6rem); font-weight: 700; overflow-wrap: anywhere; }
+.buzzer-panel { padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--surface); font-size: clamp(1.3rem, 3.5vw, 2.75rem); overflow-wrap: anywhere; }
+.buzzer-panel strong { color: var(--accent); }
 .round-meta { justify-content: space-between; color: var(--muted); }
 .timer { display: flex; align-items: center; gap: .55rem; color: var(--accent); font-variant-numeric: tabular-nums; }
 .timer strong { min-width: 1.7rem; }
@@ -79,6 +81,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 1re
 .join-form input { min-height: 3rem; background: #142426; color: #fff; border: 1px solid #5c7771; padding: .65rem; border-radius: .6rem; width: 100%; font-size: 1.1rem; }
 .join-form .primary { margin-top: .35rem; }
 .player-round { display: grid; gap: .75rem; }
+.buzz-button { min-height: clamp(6rem, 32dvh, 13rem); font-size: clamp(2.5rem, 11vw, 5rem); border-radius: 1.15rem; touch-action: manipulation; }
 .player-round .choice { justify-content: center; font-size: clamp(1.15rem, 6vw, 2.6rem); min-height: min(22dvh, 9rem); }
 .player-round .choice:disabled.selected { opacity: 1; }
 .player-total { font-size: 1.7rem; font-weight: 800; }

@@ -1,0 +1,183 @@
+{
+  "title": "Trivia Night Indonesia",
+  "sections": [
+    {
+      "title": "Bagian 1 · Pengetahuan Umum",
+      "mode": "buzzer",
+      "questions": [
+        { "text": "Di negara mana Candi Angkor Wat berada?", "answer": "Kamboja" },
+        { "text": "Negara Eropa mana yang beribu kota di Brussels, kota yang memakai bahasa Prancis dan Belanda secara resmi?", "answer": "Belgia" },
+        { "text": "Sungai yang mengalir melalui Mesir ini sering disebut sebagai sungai terpanjang di dunia. Apa namanya?", "answer": "Sungai Nil" },
+        { "text": "Organ tubuh manusia apa yang bisa tumbuh kembali setelah sebagian jaringannya diangkat?", "answer": "Hati (liver)" },
+        { "text": "Negara mana yang wilayahnya membentang di Eropa dan Asia, dengan Istanbul sebagai kota terbesarnya?", "answer": "Turki (Türkiye)" },
+        { "text": "Apa nama selat yang memisahkan Pulau Jawa dan Pulau Sumatera?", "answer": "Selat Sunda" },
+        { "text": "Dalam tabel periodik, unsur apa yang memiliki simbol K?", "answer": "Kalium (potassium)" },
+        { "text": "Apa mata uang resmi Swiss?", "answer": "Franc Swiss (CHF)" },
+        { "text": "Apa nama konferensi tahun 1949 yang menghasilkan kesepakatan penyerahan kedaulatan dari Belanda kepada Republik Indonesia Serikat?", "answer": "Konferensi Meja Bundar (KMB)" },
+        { "text": "Jatuh pada hari apa tanggal 17 Agustus 1945, saat Proklamasi Kemerdekaan Indonesia dibacakan?", "answer": "Jumat" }
+      ]
+    },
+    {
+      "title": "Bagian 2 · Hitung Cepat dan Logika",
+      "mode": "buzzer",
+      "questions": [
+        { "text": "Baju seharga Rp200.000 didiskon 50%, lalu harga hasil diskon itu didiskon lagi 20%. Berapa harga akhirnya?", "answer": "Rp80.000" },
+        { "text": "Berapa hasil dari 15 × 6 − 18 ÷ 3?", "answer": "84" },
+        { "text": "Kamu menyalip pelari di posisi kedua. Sekarang kamu ada di posisi berapa?", "answer": "Posisi kedua" },
+        { "text": "Harga sebuah buku dan sebuah pulpen totalnya Rp11.000. Buku itu Rp10.000 lebih mahal daripada pulpen. Berapa harga pulpennya?", "answer": "Rp500" },
+        { "text": "Berapa hasil dari 0,25 × 80?", "answer": "20" },
+        { "text": "Jika 5 mesin identik membuat 5 barang dalam 5 menit, berapa lama 100 mesin yang sama membuat 100 barang?", "answer": "5 menit" },
+        { "text": "Ayah berusia 40 tahun dan anaknya 10 tahun. Berapa tahun lagi usia ayah menjadi dua kali usia anaknya?", "answer": "20 tahun lagi" },
+        { "text": "Berapa hasil dari 3³ + 4²?", "answer": "43" },
+        { "text": "Ada 10 ikan di akuarium. Dua turun ke dasar, empat berenang menjauh, dan tiga mati. Tidak ada yang diangkat dari akuarium. Berapa ikan yang masih ada di dalam?", "answer": "10 ikan" },
+        { "text": "Berapa hasil dari 100 ÷ 4 × 2?", "answer": "50" }
+      ]
+    },
+    {
+      "title": "Bagian 3 · Hiburan Indonesia",
+      "questions": [
+        {
+          "type": "multiple_choice",
+          "text": "Siapa presenter acara gosip Rumpi (No Secret) di Trans TV?",
+          "options": ["Indra Bekti", "Olga Syahputra", "Feni Rose", "Ruben Onsu"],
+          "answer": 2
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Siapa pesulap yang dikenal dengan jargon ‘Sim salabim jadi apa, prok prok prok!’?",
+          "options": ["Pak Tarno", "Limbad", "Deddy Corbuzier", "Demian Aditya"],
+          "answer": 0
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Siapa penyanyi dangdut yang melejit lewat lagu ‘Sakitnya Tuh di Sini’?",
+          "options": ["Via Vallen", "Ayu Ting Ting", "Nella Kharisma", "Cita Citata"],
+          "answer": 3
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Siapa penyanyi dangdut yang terkenal dengan Goyang Itik?",
+          "options": ["Inul Daratista", "Zaskia Gotik", "Dewi Perssik", "Julia Perez"],
+          "answer": 1
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Siapa pembawa acara Who Wants to Be a Millionaire? versi Indonesia pada awal penayangannya di RCTI?",
+          "options": ["Helmy Yahya", "Choky Sitohang", "Tantowi Yahya", "Darius Sinathrya"],
+          "answer": 2
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Band Indonesia mana yang membawakan ‘Yank’ dan ‘Cari Jodoh’, dengan Faank sebagai vokalisnya?",
+          "options": ["Wali", "ST12", "Kangen Band", "Armada"],
+          "answer": 0
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Siapa pemeran Lala dalam sinetron Bidadari pada awal era 2000-an?",
+          "options": ["Nikita Willy", "Nia Ramadhani", "Alyssa Soebandono", "Marshanda"],
+          "answer": 3
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Siapa mantan istri komedian Sule yang juga dikenal sebagai DJ?",
+          "options": ["DJ Una", "Nathalie Holscher", "Jenita Janet", "Celine Evangelista"],
+          "answer": 1
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Siapa penyanyi cilik era 1990-an yang terkenal dengan lagu ‘Diobok-Obok’ dan kemudian menjadi aktor dan komedian?",
+          "options": ["Joshua Suherman", "Bondan Prakoso", "Tina Toon", "Enno Lerian"],
+          "answer": 0
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Siapa saja tiga komedian yang menjadi trio Warkop DKI dalam film Maju Kena Mundur Kena?",
+          "options": ["Dono, Kasino, dan Nanu", "Kasino, Indro, dan Rudy Badil", "Dono, Kasino, dan Indro", "Dono, Indro, dan Nanu"],
+          "answer": 2
+        }
+      ]
+    },
+    {
+      "title": "Bagian 4 · Tebak Judul Lagu",
+      "mode": "buzzer",
+      "questions": [
+        { "text": "Apa judul lagu Payung Teduh yang dibuka dengan ‘Bila nanti saatnya t’lah tiba, kuingin kau menjadi…’?", "answer": "Akad — Payung Teduh" },
+        { "text": "Apa judul lagu Sheila On 7 dari album debut mereka yang memakai kata penghubung tiga huruf sebagai judulnya?", "answer": "Dan — Sheila On 7" },
+        { "text": "Apa judul lagu Peterpan dari album Bintang di Surga yang judul dua katanya menyiratkan kemungkinan bertemu lagi di masa depan?", "answer": "Mungkin Nanti — Peterpan (NOAH)" },
+        { "text": "Apa judul lagu Andra and The Backbone yang judulnya satu kata, bermakna ‘tanpa cela’?", "answer": "Sempurna — Andra and The Backbone" },
+        { "text": "Apa judul lagu Dian Piesesha dengan penggalan ‘Aku masih seperti yang dulu’?", "answer": "Tak Ingin Sendiri — Dian Piesesha" },
+        { "text": "Apa judul lagu Ayu Ting Ting dengan penggalan ‘Ke mana, ke mana, ke mana, kuharus mencari ke mana…’?", "answer": "Alamat Palsu — Ayu Ting Ting" },
+        { "text": "Apa judul lagu Dewa 19 yang dibuka dengan ‘Aku tak mengerti apa yang kurasa…’?", "answer": "Pupus — Dewa 19" },
+        { "text": "Apa judul lagu Slank dengan penggalan ‘Terlalu manis untuk dilupakan, kenangan yang indah bersamamu…’?", "answer": "Terlalu Manis — Slank" },
+        { "text": "Apa judul lagu D’Masiv dengan penggalan ‘Kau hancurkan aku dengan sikapmu, tak sadarkah kau telah menyakitiku…’?", "answer": "Cinta Ini Membunuhku — D’Masiv" },
+        { "text": "Apa judul lagu Mahalini yang menggambarkan perasaan yang masih tersimpan setelah kehilangan seseorang? Judulnya terdiri dari dua kata.", "answer": "Sisa Rasa — Mahalini" }
+      ]
+    },
+    {
+      "title": "Bagian 5 · Bonus Kuliner Nusantara",
+      "questions": [
+        {
+          "type": "multiple_choice",
+          "text": "Biji apa yang setelah diolah menjadi bumbu pemberi warna hitam khas rawon?",
+          "options": ["Kemiri", "Jintan hitam", "Ketumbar", "Kluwek (biji kepayang)"],
+          "answer": 3
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Rimpang beraroma tajam apa yang menjadi bumbu khas kuah seblak?",
+          "options": ["Lengkuas", "Kencur", "Kunyit", "Jahe"],
+          "answer": 1
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Apa nama hidangan daging berkuah khas Makassar yang memakai kelapa parut sangrai dan bisa disajikan dengan kuning telur mentah?",
+          "options": ["Pallubasa", "Coto Makassar", "Sop Konro", "Sop Saudara"],
+          "answer": 0
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Apa nama makanan khas Yogyakarta berbahan nangka muda yang dimasak lama dengan santan dan gula merah hingga berwarna cokelat manis?",
+          "options": ["Gulai Nangka", "Brongkos", "Gudeg", "Sayur Lodeh"],
+          "answer": 2
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Apa nama hidangan ikan khas Bangka Belitung dengan kuah kuning bercita rasa asam segar yang sering memakai nanas?",
+          "options": ["Pindang Patin", "Gangan Asam Banjar", "Ikan Woku", "Lempah Kuning"],
+          "answer": 3
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Apa nama olahan khas Minang dari irisan daging sapi yang dipukul hingga pipih dan sering disajikan dengan sambal lado mudo?",
+          "options": ["Dendeng Balado", "Dendeng Batokok", "Rendang Suwir", "Daging Dendeng Ragi"],
+          "answer": 1
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Apa nama kue berbentuk bulat kecil berwarna hijau, berisi gula merah cair, dan dibalut kelapa parut?",
+          "options": ["Putri Mandi", "Kue Bugis", "Klepon", "Kue Putu"],
+          "answer": 2
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Apa nama bubur nasi khas Manado yang berisi aneka sayuran seperti labu kuning, bayam, kangkung, dan jagung?",
+          "options": ["Tinutuan (Bubur Manado)", "Bubur Pedas Sambas", "Bubur Kanji Rumbi", "Bubur Ase"],
+          "answer": 0
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Apa nama hidangan khas Surabaya berisi tahu, lontong, sayuran, dan irisan bagian moncong sapi, dengan bumbu petis?",
+          "options": ["Tahu Tek", "Rujak Cingur", "Lontong Balap", "Tahu Campur"],
+          "answer": 1
+        },
+        {
+          "type": "multiple_choice",
+          "text": "Apa nama makanan pokok Maluku dan Papua dari pati sagu yang diseduh hingga kenyal dan biasa disantap dengan ikan kuah kuning?",
+          "options": ["Sagu Lempeng", "Bagea", "Sagu Tumbu", "Papeda"],
+          "answer": 3
+        }
+      ]
+    }
+  ]
+}

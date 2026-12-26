@@ -5,6 +5,8 @@ import { Game, GameError } from "./game";
 import type { HostAction } from "../shared/game";
 import type { QuizCatalog } from "./quiz-catalog";
 import {
+  parseBuzz,
+  parseBuzzerControl,
   parseCreateRoom,
   parseEmptyPayload,
   parseHostAuthorize,
@@ -126,6 +128,17 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
     return active;
   };
 
+  const playerGame = (data: SocketData, now: number): { code: string; playerId: string; game: Game } => {
+    if (!active || !data.playerId || data.roomCode !== active.code) throw new GameError("Join the game first.");
+    if (data.answerWindow === undefined || now - data.answerWindow >= 1000) {
+      data.answerWindow = now;
+      data.answerAttempts = 0;
+    }
+    data.answerAttempts = (data.answerAttempts ?? 0) + 1;
+    if (data.answerAttempts > 10) throw new GameError("Please wait before trying again.");
+    return { code: active.code, playerId: data.playerId, game: active.game };
+  };
+
   io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents>) => {
     const data = socket.data as SocketData;
 
@@ -241,20 +254,36 @@ export function attachRealtime(httpServer: HttpServer, options: { hostKey: strin
 
     socket.on("game:answer", (payload, ack) => {
       respond(ack, () => {
-        if (!active || !data.playerId || data.roomCode !== active.code) throw new GameError("Join the game first.");
         const now = Date.now();
-        if (data.answerWindow === undefined || now - data.answerWindow >= 1000) {
-          data.answerWindow = now;
-          data.answerAttempts = 0;
-        }
-        data.answerAttempts = (data.answerAttempts ?? 0) + 1;
-        if (data.answerAttempts > 10) throw new GameError("Please wait before trying again.");
+        const { playerId, game } = playerGame(data, now);
         const { roundId, choice } = (payload ?? {}) as { roundId?: unknown; choice?: unknown };
         if (typeof roundId !== "number" || typeof choice !== "number") throw new GameError("Choose an answer for this question.");
-        if (active.game.advanceClock(now)) publishGame();
-        const answer = active.game.answer(data.playerId, roundId, choice, now);
+        if (game.advanceClock(now)) publishGame();
+        const answer = game.answer(playerId, roundId, choice, now);
         publishGame();
         return answer;
+      });
+    });
+
+    socket.on("game:buzz", (payload, ack) => {
+      void respond(ack, () => {
+        const { code, playerId, game } = playerGame(data, Date.now());
+        const { roundId, windowId } = must(parseBuzz(payload));
+        game.buzz(playerId, roundId, windowId);
+        publishGame();
+        io.to(channel(code)).emit("game:buzzer-cue", "buzz");
+        return {};
+      });
+    });
+
+    socket.on("game:buzzer-control", (payload, ack) => {
+      void respond(ack, () => {
+        const { code, game } = hostGame(data);
+        const { roundId, windowId, action } = must(parseBuzzerControl(payload));
+        game.controlBuzzer(roundId, windowId, action);
+        publishGame();
+        if (action === "correct" || action === "incorrect") io.to(channel(code)).emit("game:buzzer-cue", action);
+        return {};
       });
     });
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CHOICE_MARKS, type GameView, type Standing } from "../shared/game";
+import { BUZZER_COUNTDOWN_MS, CHOICE_MARKS, type GameView, type Standing } from "../shared/game";
 
 export function ChoiceMark({ index }: { index: number }) {
   const mark = CHOICE_MARKS[index];
@@ -16,13 +16,23 @@ export function Clock({ game }: { game: GameView }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     setElapsed(0);
-    if (game.phase !== "question") return;
+    if (game.phase !== "question" || (game.round?.mode === "buzzer" && game.round.buzzer.state !== "countdown")) return;
     const start = performance.now();
     const interval = window.setInterval(() => setElapsed(performance.now() - start), 120);
     return () => window.clearInterval(interval);
   }, [game]);
   const round = game.round;
   if (!round) return null;
+  if (round.mode === "buzzer") {
+    if (round.buzzer.state !== "countdown") return null;
+    const remaining = Math.max(0, round.buzzer.remainingMs - elapsed);
+    return (
+      <div className="timer">
+        <strong>Buzz opens in {Math.max(1, Math.ceil(remaining / 1000))}</strong>
+        <progress aria-label="Time until buzzers open" max={BUZZER_COUNTDOWN_MS} value={remaining} />
+      </div>
+    );
+  }
   const remaining = Math.max(0, round.remainingMs - (game.phase === "question" ? elapsed : 0));
   return (
     <div className="timer">

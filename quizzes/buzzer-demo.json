@@ -1,0 +1,19 @@
+{
+  "title": "Buzzer Demo",
+  "sections": [
+    {
+      "title": "Warm-up",
+      "questions": [
+        { "type": "true_false", "text": "A triangle has three sides.", "answer": 0, "timeLimit": 5 }
+      ]
+    },
+    {
+      "title": "Buzzer Round",
+      "mode": "buzzer",
+      "questions": [
+        { "text": "What is the largest planet in the solar system?", "answer": "Jupiter", "points": 1000 },
+        { "text": "How many sides does an octagon have?", "answer": "Eight", "points": 1000 }
+      ]
+    }
+  ]
+}

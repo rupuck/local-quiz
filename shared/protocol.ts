@@ -1,5 +1,5 @@
 // Shared QuizLAN room/identity contract. Used by the server, the player page and tests.
-import type { AnswerReceipt, GameView, PlayerGameView } from "./game";
+import { BUZZER_ACTIONS, type AnswerReceipt, type BuzzerAction, type BuzzerCue, type GameView, type PlayerGameView } from "./game";
 
 export const ROOM_CODE_ALPHABET = "0123456789";
 export const ROOM_CODE_LENGTH = 6;
@@ -70,6 +70,15 @@ export interface ReconnectPayload {
   token: string;
 }
 
+export interface BuzzerTarget {
+  roundId: number;
+  windowId: number;
+}
+
+export interface BuzzerControlPayload extends BuzzerTarget {
+  action: BuzzerAction;
+}
+
 export type AuthorizeResult = Ack;
 export type CreateRoomResult = Ack<{ roomCode: string; snapshot: RoomSnapshot }>;
 export type JoinResult = Ack<{ roomCode: string; playerId: string; token: string; snapshot: RoomSnapshot }>;
@@ -88,6 +97,8 @@ export interface ClientToServerEvents {
   "player:reconnect": (payload: unknown, ack: (result: ReconnectResult) => void) => void;
   "game:control": (payload: unknown, ack: (result: Ack) => void) => void;
   "game:answer": (payload: unknown, ack: (result: Ack<AnswerReceipt>) => void) => void;
+  "game:buzz": (payload: unknown, ack: (result: Ack) => void) => void;
+  "game:buzzer-control": (payload: unknown, ack: (result: Ack) => void) => void;
 }
 
 export interface ServerToClientEvents {
@@ -95,6 +106,7 @@ export interface ServerToClientEvents {
   "room:ended": (reason: "removed" | "closed" | "moved") => void;
   "game:snapshot": (game: GameView) => void;
   "game:player": (state: PlayerGameView) => void;
+  "game:buzzer-cue": (cue: BuzzerCue) => void;
 }
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -110,6 +122,30 @@ function exactObject(input: unknown, keys: readonly string[]): Record<string, un
     if (!keys.includes(key)) return "Payload has an unexpected field.";
   }
   return obj;
+}
+
+function buzzerTargetOf(input: Record<string, unknown>): ParseResult<BuzzerTarget> {
+  const { roundId, windowId } = input;
+  if (typeof roundId !== "number" || !Number.isSafeInteger(roundId) || roundId < 1 ||
+      typeof windowId !== "number" || !Number.isSafeInteger(windowId) || windowId < 1) {
+    return bad("Choose a valid buzz window.");
+  }
+  return { ok: true, value: { roundId, windowId } };
+}
+
+export function parseBuzz(input: unknown): ParseResult<BuzzerTarget> {
+  const obj = exactObject(input, ["roundId", "windowId"]);
+  return typeof obj === "string" ? bad(obj) : buzzerTargetOf(obj);
+}
+
+export function parseBuzzerControl(input: unknown): ParseResult<BuzzerControlPayload> {
+  const obj = exactObject(input, ["roundId", "windowId", "action"]);
+  if (typeof obj === "string") return bad(obj);
+  const target = buzzerTargetOf(obj);
+  if (!target.ok) return target;
+  const action = BUZZER_ACTIONS.find((value) => value === obj.action);
+  if (!action) return bad("Choose how to resolve the buzzer turn.");
+  return { ok: true, value: { ...target.value, action } };
 }
 
 function roomCodeOf(v: unknown): ParseResult<string> {

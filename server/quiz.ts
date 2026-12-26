@@ -1,13 +1,24 @@
 import { readFile } from "node:fs/promises";
 
-export interface Question {
+interface QuestionBase {
   text: string;
   section?: string;
+  points: number;
+}
+
+export interface ChoiceQuestion extends QuestionBase {
+  mode?: "choices";
   choices: string[];
   answer: number;
   timeLimit: number;
-  points: number;
 }
+
+export interface BuzzerQuestion extends QuestionBase {
+  mode: "buzzer";
+  answer: string;
+}
+
+export type Question = ChoiceQuestion | BuzzerQuestion;
 
 export interface Quiz {
   title: string;
@@ -45,7 +56,7 @@ export function parseQuiz(value: unknown): Quiz {
   const defaultTime = number(scoring.timeLimit ?? 20, "scoring.timeLimit", 1, 120, true);
   const questions: Question[] = [];
 
-  function addQuestions(items: unknown, path: string, section?: string): void {
+  function addQuestions(items: unknown, path: string, section?: string, mode?: "buzzer"): void {
     if (!Array.isArray(items) || items.length < 1 || items.length > 100) {
       throw new Error(path + " must contain 1–100 questions.");
     }
@@ -53,6 +64,15 @@ export function parseQuiz(value: unknown): Quiz {
     for (const [index, item] of items.entries()) {
       const field = `${path}[${index + 1}]`;
       const question = object(item, field);
+      const prompt = {
+        text: text(question.text, field + ".text", 240),
+        ...(section === undefined ? {} : { section }),
+        points: number(question.points ?? basePoints, field + ".points", 1, 10_000, true),
+      };
+      if (mode === "buzzer") {
+        questions.push({ ...prompt, mode, answer: text(question.answer, `${field}.answer`, 240) });
+        continue;
+      }
       const type = question.type ?? "multiple_choice";
       if (type !== "multiple_choice" && type !== "true_false") throw new Error(field + ".type must be multiple_choice or true_false.");
       const choices = question.options ?? (type === "true_false" ? ["True", "False"] : undefined);
@@ -64,12 +84,10 @@ export function parseQuiz(value: unknown): Quiz {
         throw new Error(field + ".options must contain distinct choices.");
       }
       questions.push({
-        text: text(question.text, field + ".text", 240),
-        ...(section === undefined ? {} : { section }),
+        ...prompt,
         choices: options,
         answer: number(question.answer, field + ".answer (zero-based choice)", 0, options.length - 1, true),
         timeLimit: number(question.timeLimit ?? defaultTime, field + ".timeLimit", 1, 120, true),
-        points: number(question.points ?? basePoints, field + ".points", 1, 10_000, true),
       });
     }
   }
@@ -84,7 +102,9 @@ export function parseQuiz(value: unknown): Quiz {
     for (const [index, item] of source.sections.entries()) {
       const path = `sections[${index + 1}]`;
       const section = object(item, path);
-      addQuestions(section.questions, `${path}.questions`, text(section.title, `${path}.title`, 100));
+      const mode = section.mode;
+      if (mode !== undefined && mode !== "buzzer") throw new Error(`${path}.mode must be buzzer when provided.`);
+      addQuestions(section.questions, `${path}.questions`, text(section.title, `${path}.title`, 100), mode);
     }
   }
 

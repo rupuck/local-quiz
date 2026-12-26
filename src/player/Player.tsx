@@ -42,6 +42,11 @@ function clearSession(): void {
   }
 }
 
+function pointChange(points: number): string {
+  const sign = points > 0 ? "+" : points < 0 ? "−" : "";
+  return `${sign}${Math.abs(points).toLocaleString("en")} points`;
+}
+
 export function Player() {
   const socketRef = useRef<PlayerSocket | null>(null);
   const [status, setStatus] = useState("Connecting...");
@@ -128,10 +133,13 @@ export function Player() {
   };
 
   const round = game?.round;
+  const buzzerRound = round?.mode === "buzzer" ? round : null;
+  const buzzer = buzzerRound?.buzzer;
+  const attempted = Boolean(playerId && buzzerRound?.attemptedPlayerIds.includes(playerId));
   const selected = round && own?.answer?.roundId === round.id ? own.answer.choice : null;
   const answer = (choice: number) => {
     const socket = socketRef.current;
-    if (!socket?.connected || !round || game?.phase !== "question" || selected !== null || pending) return;
+    if (!socket?.connected || !round || round.mode === "buzzer" || game?.phase !== "question" || selected !== null || pending) return;
     setPending(true);
     socket.timeout(5000).emit("game:answer", { roundId: round.id, choice }, (error, res) => {
       setPending(false);
@@ -140,6 +148,19 @@ export function Player() {
         setStatus("");
         setOwn((value) => ({ answer: { roundId: res.roundId, choice: res.choice }, result: value?.result ?? null, standing: value?.standing ?? null }));
       } else setStatus(res.error.message);
+    });
+  };
+
+  const buzz = () => {
+    const socket = socketRef.current;
+    if (!socket?.connected || !buzzerRound || buzzerRound.buzzer.state !== "open" || attempted || pending) return;
+    setPending(true);
+    setStatus("");
+    const { id: roundId, windowId } = buzzerRound;
+    socket.timeout(5000).emit("game:buzz", { roundId, windowId }, (error, result) => {
+      setPending(false);
+      if (error) setStatus("No reply from the buzzer. Check the shared screen.");
+      else if (!result.ok && result.error.code !== "INVALID_ACTION") setStatus(result.error.message);
     });
   };
 
@@ -164,7 +185,20 @@ export function Player() {
               </ul>
             </section>
           )}
-          {game && round && (game.phase === "question" || game.phase === "paused") && (
+          {game && buzzerRound && buzzer && game.phase === "question" && (
+            <section className="player-round">
+              <div className="round-meta"><span>Question {buzzerRound.id} of {game.total}</span><Clock game={game} /></div>
+              {buzzerRound.section && <h2>{buzzerRound.section}</h2>}
+              <p className="muted" role="status">
+                {buzzer.state === "answering"
+                  ? buzzer.playerId === playerId ? "You’re up. Answer out loud." : `${buzzer.nickname} buzzed in.`
+                  : attempted ? "You’ve had your turn for this question." : buzzer.state === "open" ? "Buzz when you know the answer." : "Get ready to buzz."}
+              </p>
+              <button type="button" className="primary buzz-button" disabled={!connected || pending || attempted || buzzer.state !== "open"} onClick={buzz}>Buzz</button>
+              {attempted && own?.result && <p>{own.result.correct === null ? "Passed" : pointChange(own.result.points)}</p>}
+            </section>
+          )}
+          {game && round && round.mode !== "buzzer" && (game.phase === "question" || game.phase === "paused") && (
             <section className="player-round">
               <div className="round-meta"><span>Question {round.id} of {game.total}</span><Clock game={game} /></div>
               <p className="muted">{selected !== null ? "Answer locked in" : "Match your answer to the shared screen"}</p>
@@ -182,7 +216,7 @@ export function Player() {
           {game && (game.phase === "reveal" || game.phase === "standings" || game.phase === "finished") && (
             <section className="player-panel player-results">
               <h2>{game.phase === "finished" ? "Final score" : game.skipped ? "Question skipped" : !own?.result || own.result.correct === null ? "No answer" : own.result.correct ? "Correct!" : "Incorrect"}</h2>
-              {game.phase !== "finished" && own?.result && <p>+{own.result.points.toLocaleString("en")} points</p>}
+              {game.phase !== "finished" && own?.result && <p>{pointChange(own.result.points)}</p>}
               {own?.standing && <p className="player-total">{own.standing.score.toLocaleString("en")} pts <span>Rank #{own.standing.rank}</span></p>}
             </section>
           )}

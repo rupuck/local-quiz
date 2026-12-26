@@ -66,12 +66,12 @@ function waitSnapshot(s: Socket, pred: (snap: RoomSnapshot) => boolean): Promise
   });
 }
 
-function waitGame(s: Socket, pred: (snap: GameView) => boolean): Promise<GameView> {
+function waitGame(s: Socket, pred: (snap: GameView) => boolean, timeout = 3000): Promise<GameView> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       s.off("game:snapshot", onSnap);
       reject(new Error("timed out waiting for game snapshot"));
-    }, 3000);
+    }, timeout);
     const onSnap = (snap: GameView) => {
       if (!pred(snap)) return;
       clearTimeout(timer);
@@ -239,11 +239,15 @@ describe("room identity over Socket.IO", () => {
       const section = index < 4 ? "Science" : "Fun Facts";
       const started = waitGame(host, (state) => state.phase === "question" && state.round?.id === roundId);
       assert.equal((await call(host, "game:control", { action: index ? "next" : "start" })).ok, true);
-      const round = (await started).round!;
+      const round = (await started).round;
+      assert.ok(round && round.mode !== "buzzer");
       assert.equal(round.section, section);
       assert.equal(round.correctChoice, undefined);
       assert.equal(round.counts, undefined);
-      const correct = quiz.questions[index].answer;
+      const question = quiz.questions[index];
+      assert.notEqual(question.mode, "buzzer");
+      const correct = question.answer;
+      assert.ok(typeof correct === "number");
       if (!index) {
         assert.equal((await call(host, "game:control", { action: "pause" })).ok, true);
         assert.equal((await call(clients[0], "game:answer", { roundId, choice: correct })).ok, false);
@@ -264,9 +268,11 @@ describe("room identity over Socket.IO", () => {
         assert.deepEqual((await personal).answer, { roundId, choice: correct });
       }
       const result = await revealed;
-      assert.equal(result.round?.section, section);
-      assert.equal(result.round?.correctChoice, correct);
-      assert.equal(result.round?.counts?.[correct], answering.length);
+      const revealedRound = result.round;
+      assert.ok(revealedRound && revealedRound.mode !== "buzzer");
+      assert.equal(revealedRound.section, section);
+      assert.equal(revealedRound.correctChoice, correct);
+      assert.equal(revealedRound.counts?.[correct], answering.length);
       if (!index) assert.equal((await call(clients[7], "game:answer", { roundId, choice: correct })).ok, false);
       assert.equal((await call(host, "game:control", { action: "next" })).ok, true);
 
@@ -357,6 +363,97 @@ it("validates section titles, question lists and the combined question limit", (
   assert.throws(() => quiz([{ title: "Science", questions: Array(100).fill(question) },
     { title: "Fun Facts", questions: [question] }]), /100 questions in total/);
   assert.throws(() => parseQuiz({ title: "Example", questions: [question], sections: [] }), /either questions or sections/);
+  assert.throws(() => quiz([{ title: "Buzzer", mode: "buzzer", questions: [question] }]), /sections\[1\]\.questions\[1\]\.answer/);
+});
+
+it("handles buzzer races, reconnects and steals in a mixed quiz", async () => {
+  const host = await client();
+  const cues: string[] = [];
+  host.on("game:buzzer-cue", (cue: string) => cues.push(cue));
+  assert.equal((await call(host, "host:authorize", { hostKey })).ok, true);
+  const current = await call(host, "room:current", {});
+  if (current.snapshot) assert.equal((await call(host, "room:close", {})).ok, true);
+  const lobby = await call(host, "room:create", { quizId: "buzzer-demo.json" });
+  assert.equal(lobby.ok, true);
+  const { roomCode } = lobby;
+  const players = await Promise.all([client(), client(), client()]);
+  const seats = await Promise.all(players.map((socket, index) => call(socket, "player:join", { roomCode, nickname: `Buzzer Player ${index + 1}` })));
+  assert.ok(seats.every((seat) => seat.ok));
+
+  const regularReveal = waitGame(host, (view) => view.phase === "reveal", 7000);
+  assert.equal((await call(host, "game:control", { action: "start" })).ok, true);
+  assert.equal((await call(players[2], "game:answer", { roundId: 1, choice: 0 })).ok, true);
+  const regularPoints = (await regularReveal).standings.find((player) => player.id === seats[2].playerId)?.score;
+  assert.ok(regularPoints && regularPoints > 0);
+  assert.equal((await call(host, "game:control", { action: "next" })).ok, true);
+
+  const countdown = waitGame(host, ({ round }) => round?.mode === "buzzer" && round.buzzer.state === "countdown");
+  const buzzerOpen = waitGame(host, ({ round }) => round?.mode === "buzzer" && round.buzzer.state === "open", 5000);
+  assert.equal((await call(host, "game:control", { action: "next" })).ok, true);
+  const initialRound = (await countdown).round;
+  assert.ok(initialRound?.mode === "buzzer" && initialRound.buzzer.state === "countdown");
+  assert.ok(initialRound.buzzer.remainingMs > 2500 && initialRound.buzzer.remainingMs <= 3000);
+  assert.equal("answer" in initialRound.buzzer, false);
+  const firstWindow = { roundId: initialRound.id, windowId: initialRound.windowId };
+  assert.equal((await call(players[0], "game:buzz", firstWindow)).ok, false);
+  assert.equal((await call(players[0], "game:answer", { roundId: initialRound.id, choice: 0 })).ok, false);
+  await buzzerOpen;
+
+  const locked = waitGame(host, ({ round }) => round?.mode === "buzzer" && round.buzzer.state === "answering");
+  const race = await Promise.all(players.slice(0, 2).map((socket) => call(socket, "game:buzz", firstWindow)));
+  assert.equal(race.filter((result) => result.ok).length, 1);
+  const wonIndex = race[0].ok ? 0 : 1;
+  const lostIndex = 1 - wonIndex;
+  const winnerId = seats[wonIndex].playerId;
+  const winningRound = (await locked).round;
+  assert.ok(winningRound?.mode === "buzzer" && winningRound.buzzer.state === "answering");
+  assert.equal(winningRound.buzzer.playerId, winnerId);
+
+  players[wonIndex].close();
+  players[wonIndex] = await client();
+  const restoredTurn = waitGame(players[wonIndex], ({ round }) => round?.mode === "buzzer" && round.buzzer.state === "answering");
+  const resumed = await call(players[wonIndex], "player:reconnect", { roomCode, token: seats[wonIndex].token });
+  assert.equal(resumed.playerId, winnerId);
+  assert.deepEqual((await restoredTurn).round, winningRound);
+  assert.equal((await call(players[wonIndex], "game:buzzer-control", { ...firstWindow, action: "correct" })).error.code, "UNAUTHORIZED");
+
+  const reopened = waitGame(host, ({ round }) => round?.mode === "buzzer" && round.windowId !== firstWindow.windowId);
+  assert.equal((await call(host, "game:buzzer-control", { ...firstWindow, action: "incorrect" })).ok, true);
+  const afterPenalty = await reopened;
+  assert.equal(afterPenalty.standings.find((player) => player.id === winnerId)?.score, -500);
+  assert.ok(afterPenalty.round?.mode === "buzzer" && afterPenalty.round.buzzer.state === "open");
+  const secondWindow = { roundId: initialRound.id, windowId: afterPenalty.round.windowId };
+  assert.equal((await call(host, "game:buzzer-control", { ...firstWindow, action: "incorrect" })).ok, false);
+  assert.equal((await call(players[lostIndex], "game:buzz", firstWindow)).ok, false);
+  assert.equal((await call(players[wonIndex], "game:buzz", secondWindow)).ok, false);
+  assert.equal((await call(players[2], "game:buzz", secondWindow)).ok, true);
+  const reopenedAfterPass = waitGame(host, ({ round }) => round?.mode === "buzzer" && round.windowId !== secondWindow.windowId);
+  assert.equal((await call(host, "game:buzzer-control", { ...secondWindow, action: "pass" })).ok, true);
+
+  const afterPass = await reopenedAfterPass;
+  assert.ok(afterPass.round?.mode === "buzzer");
+  const finalWindow = { roundId: initialRound.id, windowId: afterPass.round.windowId };
+  assert.equal((await call(players[2], "game:buzz", finalWindow)).ok, false);
+  assert.equal((await call(players[lostIndex], "game:buzz", finalWindow)).ok, true);
+  const revealed = waitGame(host, ({ phase }) => phase === "reveal");
+  assert.equal((await call(host, "game:buzzer-control", { ...finalWindow, action: "correct" })).ok, true);
+  assert.equal((await call(host, "game:buzzer-control", { ...finalWindow, action: "correct" })).ok, false);
+  const result = await revealed;
+  assert.ok(result.round?.mode === "buzzer");
+  assert.deepEqual(result.round.buzzer, { state: "revealed", answer: "Jupiter" });
+  assert.equal(result.standings.find((p) => p.id === winnerId)?.score, -500);
+  assert.equal(result.standings.find((p) => p.id === seats[lostIndex].playerId)?.score, 1000);
+  assert.equal(result.standings.find((p) => p.id === seats[2].playerId)?.score, regularPoints);
+
+  assert.equal((await call(host, "game:control", { action: "next" })).ok, true);
+  assert.equal((await call(host, "game:control", { action: "next" })).ok, true);
+  assert.equal((await call(host, "game:buzzer-control", { roundId: 3, windowId: 1, action: "reveal" })).ok, true);
+  assert.equal((await call(host, "game:control", { action: "next" })).ok, true);
+  const finished = waitGame(host, ({ phase }) => phase === "finished");
+  assert.equal((await call(host, "game:control", { action: "next" })).ok, true);
+  assert.deepEqual((await finished).standings, result.standings);
+  assert.deepEqual(cues, ["buzz", "incorrect", "buzz", "buzz", "correct"]);
+  assert.equal((await call(host, "room:close", {})).ok, true);
 });
 
 it("validates quiz fields and ranks equal scores together", () => {
